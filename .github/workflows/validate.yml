@@ -4,14 +4,22 @@ on:
   push:
   pull_request:
 
+# The jobs only read the repository.
+permissions:
+  contents: read
+
+# Every action is pinned to a commit, with its version in a comment. A tag such
+# as v4 can be moved to other code by whoever controls that repository. A commit
+# cannot. To update one, read its release notes, then put in the commit its new
+# version tag points at:  gh api repos/OWNER/NAME/commits/TAG --jq .sha
 jobs:
   terraform:
     name: terraform fmt + validate + test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: hashicorp/setup-terraform@v4
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: "1.16.6"
 
@@ -67,6 +75,11 @@ jobs:
       - name: import blocks for the pipeline (azure-network)
         run: tests/tf-imports.sh
 
+      # Both workflows name their actions by commit. This fails when one of
+      # them goes back to a tag.
+      - name: actions are pinned to commits
+        run: tests/actions-pinned.sh
+
       # The identity layer is a third root module in the same subscription.
       - name: terraform init (azure-identity)
         working-directory: terraform/environments/azure-identity
@@ -84,9 +97,9 @@ jobs:
     name: ansible lint + syntax
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
@@ -103,18 +116,23 @@ jobs:
     name: vault dev-server smoke test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: hashicorp/setup-terraform@v4
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: "1.16.6"
           terraform_wrapper: false
 
+      # The version comes from the defaults of the vault_server role, so the
+      # policies are tested against the Vault the lab installs, and a new
+      # release does not arrive in CI unasked.
       - name: install the vault CLI from HashiCorp's apt repository
         run: |
+          version=$(sed -n 's/^vault_server_version: "\(.*\)"$/\1/p' ansible/roles/vault_server/defaults/main.yml)
+          test -n "$version" || { echo "no vault_server_version in the role defaults"; exit 1; }
           wget -qO- https://apt.releases.hashicorp.com/gpg | sudo gpg --dearmor -o /usr/share/keyrings/hashicorp-archive-keyring.gpg
           echo "deb [signed-by=/usr/share/keyrings/hashicorp-archive-keyring.gpg] https://apt.releases.hashicorp.com $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/hashicorp.list
-          sudo apt-get update -qq && sudo apt-get install -y -qq vault jq
+          sudo apt-get update -qq && sudo apt-get install -y -qq "vault=$version" jq
           vault version
 
       # Loads the policies and SSH roles, builds the PKI and runs Vault Agent

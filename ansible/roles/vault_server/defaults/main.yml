@@ -18,3 +18,14 @@ vault_server_log_dir: /var/log/vault
 vault_server_backup_dir: /opt/vault/backups
 
 vault_server_ui: true
+
+# The version apt installs, written the way apt prints it. It is pinned on
+# purpose: this is the version the guide was recorded with, and a pinned version
+# does not change under you the day a new release appears. Newer patch releases
+# exist. Before you move to one, read its release notes, then see what the
+# repository offers and put the string here:
+#   apt-cache madison vault
+# The role does not downgrade: on a server that already runs a newer Vault the
+# install task stops with an error and changes nothing.
+# An empty string installs whatever is newest.
+vault_server_version: "2.2.0-1"
