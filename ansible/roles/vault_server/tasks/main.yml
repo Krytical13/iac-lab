@@ -32,7 +32,7 @@
 # and a self-signed certificate pair in /opt/vault/tls/.
 - name: Install Vault
   ansible.builtin.apt:
-    name: vault
+    name: "vault{{ ('=' ~ vault_server_version) if vault_server_version else '' }}"
     state: present
     update_cache: true
   become: true
