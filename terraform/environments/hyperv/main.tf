@@ -39,7 +39,7 @@ resource "hyperv_network_switch" "lab_switch" {
   lifecycle {
     # Destroying the switch drops the host's network and moves its IP back to the
     # physical adapter. `terraform destroy` therefore refuses until you remove this
-    # line; destroy VMs with -target (Module 05) instead.
+    # line; destroy VMs with -target instead (the Lifecycle module of the Hyper-V guide).
     prevent_destroy = true
     ignore_changes = [
       minimum_bandwidth_mode,
