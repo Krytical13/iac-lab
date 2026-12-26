@@ -42,7 +42,7 @@ Run every Ansible command from `ansible/`, where `ansible.cfg` lives. Install wh
 
 The App guide puts one small application on the lab in three tiers: nginx with HTTPS on `ubuntu-lab-01`, two app servers behind it, and PostgreSQL on `rocky-lab-01`. None of it is switched on until you ask for it, so the lab stays three VMs for the earlier guides.
 
-To switch it on: copy `terraform/environments/hyperv/app-servers.tf.example` to `app-servers.tf`, make and push a seed for each app server (`scripts/make-seed.sh`, `scripts/push-images.sh`), and run `terraform apply` twice. Terraform builds `app-lab-01` and `app-lab-02` and writes them into a second inventory file, `app-hosts.yml`, as the group `app_servers`. Then add the groups `web_servers` and `db_servers` to `ansible/inventories/hyperv-lab/groups.yml`; the guide shows the lines.
+To switch it on: copy `terraform/environments/hyperv/app-servers.tf.example` to `app-servers.tf`, make and push a seed for each app server (`scripts/make-seed.sh`, `scripts/push-images.sh`), and run `terraform apply` twice. Terraform builds `app-lab-01` and `app-lab-02` and writes them into a second inventory file, `app-hosts.yml`, as the group `app_servers`. Then add the groups `web_servers` and `db_servers` to the inventory, from `ansible/`: `cat inventories/hyperv-lab/groups-app.yml.example >> inventories/hyperv-lab/groups.yml`.
 
 | Playbook | What it does |
 |----------|--------------|

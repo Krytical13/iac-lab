@@ -2,7 +2,7 @@
 # End-to-end check of the App guide against the running lab, in the guide's order.
 # Needs: the lab up with the app servers (app-servers.tf switched on, terraform apply),
 # the baseline applied (playbooks/base.yml), the groups web_servers and db_servers in
-# inventories/hyperv-lab/groups.yml as the App guide adds them, ansible/.vault_pass,
+# inventories/hyperv-lab/groups.yml (the App guide appends groups-app.yml.example), ansible/.vault_pass,
 # jq, curl, openssl.
 # Checks, stopping at the first failure:
 #   1. playbooks/web.yml twice; the second recap shows changed=0 failed=0
@@ -65,8 +65,8 @@ twice() { # twice NAME PLAYBOOK HOSTS: run it twice; the second run changes noth
 }
 
 web=$(hosts_of web_servers); db=$(hosts_of db_servers); apps=$(hosts_of app_servers)
-[ "$(echo "$web" | wc -w)" -eq 1 ] || die "the inventory needs exactly one host in web_servers (found: '$web'). The App guide adds the group to groups.yml."
-[ "$(echo "$db" | wc -w)" -eq 1 ] || die "the inventory needs exactly one host in db_servers (found: '$db'). The App guide adds the group to groups.yml."
+[ "$(echo "$web" | wc -w)" -eq 1 ] || die "the inventory needs exactly one host in web_servers (found: '$web'). The App guide appends groups-app.yml.example to groups.yml."
+[ "$(echo "$db" | wc -w)" -eq 1 ] || die "the inventory needs exactly one host in db_servers (found: '$db'). The App guide appends groups-app.yml.example to groups.yml."
 [ "$(echo "$apps" | wc -w)" -ge 2 ] || die "the inventory needs at least two hosts in app_servers (found: '$apps'). Terraform writes that group once app-servers.tf is switched on."
 web_ip=$(ip_of "$web"); db_ip=$(ip_of "$db"); app1=${apps%% *}
 

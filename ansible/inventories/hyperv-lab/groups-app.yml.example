@@ -1,0 +1,17 @@
+
+# The App guide: one web server in front, one database server behind.
+# (The app servers are not listed here: Terraform writes them into
+# app-hosts.yml, as the group app_servers.)
+web_servers:
+  hosts:
+    ubuntu-lab-01:
+  vars:
+    # ubuntu-lab-01 is also in docker_servers, and both groups set the variable
+    # extra_firewall_rules. A host gets one of the two lists, never both. Left
+    # alone, the group whose name sorts later wins; a higher priority wins
+    # whatever the groups are called.
+    ansible_group_priority: 10
+
+db_servers:
+  hosts:
+    rocky-lab-01:
