@@ -13,6 +13,10 @@ all:
           ansible_host: 192.168.1.102
         vault-lab-01:
           ansible_host: 192.168.1.103
+        app-lab-01:
+          ansible_host: 192.168.1.104
+        app-lab-02:
+          ansible_host: 192.168.1.105
       vars:
         ansible_user: sysadmin
         ansible_ssh_private_key_file: ~/.ssh/lab_key
@@ -20,3 +24,9 @@ all:
         # The /24 the VMs got their addresses from; group_vars use it as the
         # source network for the SNMP and node_exporter firewall rules.
         lab_network: 192.168.1.0/24
+    # The app servers, grouped by Terraform from the names in var.app_servers
+    # (app-servers.tf). A server you add there is built, listed and grouped here.
+    app_servers:
+      hosts:
+        app-lab-01:
+        app-lab-02:

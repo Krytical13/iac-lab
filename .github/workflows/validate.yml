@@ -80,6 +80,13 @@ jobs:
       - name: actions are pinned to commits
         run: tests/actions-pinned.sh
 
+      # scripts/push-images.sh copies images and seeds to the Hyper-V host. This
+      # runs it with stand-ins for ssh and scp, so it needs no host: a file the
+      # host does not have is copied, one it has is skipped, and a host that
+      # cannot be reached stops the script with a message.
+      - name: push-images copies what the host lacks
+        run: tests/push-images.sh
+
       # The identity layer is a third root module in the same subscription.
       - name: terraform init (azure-identity)
         working-directory: terraform/environments/azure-identity

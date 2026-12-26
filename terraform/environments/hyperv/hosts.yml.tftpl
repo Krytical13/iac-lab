@@ -16,3 +16,12 @@ all:
         # The /24 the VMs got their addresses from; group_vars use it as the
         # source network for the SNMP and node_exporter firewall rules.
         lab_network: ${lab_network}
+%{ if length(app_servers) > 0 ~}
+    # The app servers, grouped by Terraform from the names in var.app_servers
+    # (app-servers.tf). A server you add there is built, listed and grouped here.
+    app_servers:
+      hosts:
+%{ for name in app_servers ~}
+        ${name}:
+%{ endfor ~}
+%{ endif ~}
