@@ -11,6 +11,15 @@
       and Ubuntu's paths). {{ inventory_hostname }} is {{ ansible_facts['os_family'] }}.
     quiet: true
 
+- name: Stop early if the group to pass requests to has no servers
+  ansible.builtin.assert:
+    that: web_backend_group == '' or (groups[web_backend_group] | default([]) | length > 0)
+    fail_msg: >-
+      web_backend_group is "{{ web_backend_group }}", but the inventory has no
+      servers in that group. The app servers come from Terraform
+      (app-servers.tf writes app-hosts.yml): see ansible-inventory --graph.
+    quiet: true
+
 - name: Install nginx and what the certificate modules need
   ansible.builtin.apt:
     name:

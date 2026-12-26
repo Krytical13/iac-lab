@@ -1,0 +1,55 @@
+---
+# playbooks/stack.yml — the whole stack in one run: a database, two app servers
+# that use it, and a web server in front of them. Three plays, in the order the
+# pieces depend on each other; each play opens its group's ports first.
+#
+# Run it on a lab that has only the baseline and you get the finished stack;
+# run it again and nothing changes.
+- name: Database server
+  hosts: db_servers
+  become: true
+  pre_tasks:
+    - name: Open this group's ports
+      ansible.builtin.include_role:
+        name: base
+        tasks_from: firewall
+        vars_from: "{{ ansible_facts['os_family'] }}"
+      tags: [firewall]
+  roles:
+    - role: db
+      tags: [db]
+
+# Both app servers at once. That is fine for a first install; for a new release
+# on servers that are taking visitors, use playbooks/release.yml, which goes one
+# server at a time.
+- name: App servers
+  hosts: app_servers
+  become: true
+  pre_tasks:
+    - name: Open this group's ports
+      ansible.builtin.include_role:
+        name: base
+        tasks_from: firewall
+        vars_from: "{{ ansible_facts['os_family'] }}"
+      tags: [firewall]
+  roles:
+    - role: app
+      tags: [app]
+
+# The same web role as playbooks/web.yml, with one variable set: the group whose
+# servers nginx passes requests to. Without it the role serves its static page.
+- name: Web server, with the app servers behind it
+  hosts: web_servers
+  become: true
+  pre_tasks:
+    - name: Open this group's ports
+      ansible.builtin.include_role:
+        name: base
+        tasks_from: firewall
+        vars_from: "{{ ansible_facts['os_family'] }}"
+      tags: [firewall]
+  roles:
+    - role: web
+      tags: [web]
+      vars:
+        web_backend_group: app_servers

@@ -11,7 +11,7 @@ collections:
     version: ">=12.0.0"
   - name: community.crypto         # private key and self-signed certificate (App guide, web role)
     version: ">=3.0.0"
-  - name: community.postgresql     # database, login and pg_hba.conf (App guide, db role)
+  - name: community.postgresql     # login, database and table (App guide, db role)
     version: ">=4.0.0"
   - name: community.hashi_vault    # HashiCorp Vault lookups (Vault guide)
     version: ">=7.0.0"

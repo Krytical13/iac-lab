@@ -11,6 +11,12 @@ db_password: "{{ vault_visits_db_password }}"
 
 # The group whose servers may log in. Each one gets its own line in pg_hba.conf.
 db_client_group: app_servers
+# Their addresses, from the inventory: the app servers are not part of the
+# database server's play, so there are no gathered facts about them to read.
+db_client_addresses: "{{ groups[db_client_group] | default([]) | map('extract', hostvars, 'ansible_host') | list }}"
+
+# PostgreSQL's port. group_vars/db_servers.yml opens it in the firewall.
+db_port: 5432
 
 # Settings written to postgresql.conf. Both need a restart to take effect.
 #   listen_addresses     PostgreSQL listens on localhost only until told otherwise.

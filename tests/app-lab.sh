@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # End-to-end check of the App guide against the running lab, in the guide's order.
-# Needs: the lab up with the app servers (terraform apply), the baseline applied
-# (playbooks/base.yml), ansible/.vault_pass, jq, curl, openssl.
+# Needs: the lab up with the app servers (app-servers.tf switched on, terraform apply),
+# the baseline applied (playbooks/base.yml), the groups web_servers and db_servers in
+# inventories/hyperv-lab/groups.yml as the App guide adds them, ansible/.vault_pass,
+# jq, curl, openssl.
 # Checks, stopping at the first failure:
 #   1. playbooks/web.yml twice; the second recap shows changed=0 failed=0
 #   2. https answers 200 with a page that names the server; http answers 301 to https
@@ -15,6 +17,15 @@
 #   7. the nightly dump timer is enabled; running the dump once leaves a new file
 #   8. playbooks/db-restore-drill.yml restores a dump into a scratch database, the row
 #      counts agree, and the scratch database is gone afterwards
+#   9. playbooks/stack.yml twice; the second recap shows changed=0 failed=0 on every host
+#  10. ten requests through the web server: all 200, both app servers answer, the count
+#      rises by one each time; the restore drill then restores those rows
+#  11. with the database stopped the page says so in plain words and /healthz is not 200;
+#      started again, /healthz is 200 within 30 s
+#  12. an app server's address changed in a COPY of the inventory: stack.yml --check --diff
+#      shows the new address replacing the old one in nginx.conf and in pg_hba.conf, and
+#      nothing on a server has changed; a firewall rule for an address that is no longer
+#      in the list is removed by the next real run
 set -uo pipefail
 cd "$(dirname "$0")/../ansible" || exit 2
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
@@ -42,9 +53,9 @@ twice() { # twice NAME PLAYBOOK HOSTS: run it twice; the second run changes noth
 }
 
 web=$(hosts_of web_servers); db=$(hosts_of db_servers); apps=$(hosts_of app_servers)
-[ "$(echo "$web" | wc -w)" -eq 1 ] || die "the inventory needs exactly one host in web_servers (found: '$web')"
-[ "$(echo "$db" | wc -w)" -eq 1 ] || die "the inventory needs exactly one host in db_servers (found: '$db')"
-[ "$(echo "$apps" | wc -w)" -ge 2 ] || die "the inventory needs at least two hosts in app_servers (found: '$apps')"
+[ "$(echo "$web" | wc -w)" -eq 1 ] || die "the inventory needs exactly one host in web_servers (found: '$web'). The App guide adds the group to groups.yml."
+[ "$(echo "$db" | wc -w)" -eq 1 ] || die "the inventory needs exactly one host in db_servers (found: '$db'). The App guide adds the group to groups.yml."
+[ "$(echo "$apps" | wc -w)" -ge 2 ] || die "the inventory needs at least two hosts in app_servers (found: '$apps'). Terraform writes that group once app-servers.tf is switched on."
 web_ip=$(ip_of "$web"); db_ip=$(ip_of "$db"); app1=${apps%% *}
 
 site_ok() { # https answers 200 and the page names the web server
@@ -116,5 +127,79 @@ grep -q 'The restored copy holds' "$tmp/drill.log" || { tail -25 "$tmp/drill.log
 left=$(sshq "$db" "sudo -u postgres psql -Atc \"select count(*) from pg_database where datname = 'visits_restore'\"")
 [ "$left" = 0 ] || die "the scratch database visits_restore is still there after the drill"
 ok "restore drill: $(grep -o 'The restored copy holds[^"]*' "$tmp/drill.log" | head -1), scratch database dropped"
+
+# 9. the whole stack, twice
+stack_hosts=$(( 2 + $(echo "$apps" | wc -w) ))
+twice stack playbooks/stack.yml "$stack_hosts"
+
+# 10. through the web server to both app servers and one database
+ask() { # ask PATH: sets code and body
+  body=$(curl -sk -m 5 -w '\n%{http_code}' "https://$web_ip$1"); code=${body##*$'\n'}; body=${body%$'\n'*}
+}
+seen=""; last=""
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  ask /
+  [ "$code" = 200 ] || die "request $i to https://$web/ answered '$code': $body"
+  server=$(echo "$body" | sed -n 's/^server: //p'); count=$(echo "$body" | sed -n 's/^visits: //p')
+  [ -n "$server" ] && [ -n "$count" ] || die "request $i: the page has no 'server:' or no 'visits:' line: $body"
+  [ -z "$last" ] || [ "$count" -eq $((last + 1)) ] || die "request $i: the count went from $last to $count (expected $((last + 1)))"
+  last=$count; seen="$seen $server"
+done
+for h in $apps; do
+  case " $seen " in *" $h "*) ;; *) die "ten requests and $h never answered (answers came from:$seen)" ;; esac
+done
+ok "ten requests: all 200, every app server answered, the count rose by one each time (now $last)"
+play "$tmp/drill2.log" playbooks/db-restore-drill.yml || { tail -25 "$tmp/drill2.log"; die "db-restore-drill.yml with rows in the table"; }
+restored=$(grep -o 'The restored copy holds [0-9]*' "$tmp/drill2.log" | head -1 | grep -o '[0-9]*$')
+[ "${restored:-0}" -ge 10 ] || die "the drill restored '${restored:-nothing}' rows; the table holds at least 10"
+ok "restore drill with visits in the table: $restored rows restored"
+
+# 11. the database is down
+db_stopped=1; trap 'sshq "$db" sudo systemctl start postgresql >/dev/null 2>&1; rm -rf "$tmp"' EXIT
+sshq "$db" sudo systemctl stop postgresql || die "could not stop postgresql on $db"
+ask /healthz
+[ "$code" != 200 ] || die "/healthz answered 200 with the database stopped"
+down_code=$code
+ask /
+case "$body" in *"database is not answering"*) ;; *) die "with the database stopped the page answered '$code' and did not say that the database is not answering: $body" ;; esac
+ok "database stopped: /healthz answers $down_code and the page says the database is not answering"
+sshq "$db" sudo systemctl start postgresql || die "could not start postgresql on $db"
+for i in $(seq 1 15); do ask /healthz; [ "$code" = 200 ] && break; sleep 2; done
+[ "$code" = 200 ] || die "/healthz still answers '$code' 30 s after the database came back"
+trap 'rm -rf "$tmp"' EXIT
+ok "database started again: /healthz answers 200"
+
+# 12. an address changes: the files follow the inventory, and a dry run shows it
+moved=${apps##* }; old_ip=$(ip_of "$moved"); new_ip=192.0.2.55   # 192.0.2.0/24 is reserved for documentation
+cp -r inventories/hyperv-lab "$tmp/inv"
+# The app servers' addresses are in app-hosts.yml, the file app-servers.tf writes.
+sed -i "s/ansible_host: $(echo "$old_ip" | sed 's/\./\\./g')\$/ansible_host: $new_ip/" "$tmp/inv/app-hosts.yml"
+grep -q "ansible_host: $new_ip" "$tmp/inv/app-hosts.yml" || die "could not change $moved's address in the copy of the inventory"
+play "$tmp/moved.log" playbooks/stack.yml -i "$tmp/inv" --check --diff --limit 'db_servers:web_servers' || { tail -25 "$tmp/moved.log"; die "stack.yml --check --diff with a changed address"; }
+grep -Eq "^\+[[:space:]]*server $new_ip:8000" "$tmp/moved.log" || die "the dry run does not add $new_ip to nginx.conf"
+grep -Eq "^-[[:space:]]*server $(echo "$old_ip" | sed 's/\./\\./g'):8000" "$tmp/moved.log" || die "the dry run does not remove the old address from nginx.conf"
+grep -Eq "^\+host[[:space:]]+visits[[:space:]]+visits[[:space:]]+$new_ip/32" "$tmp/moved.log" || die "the dry run does not add $new_ip to pg_hba.conf"
+grep -Eq "^-host[[:space:]]+visits[[:space:]]+visits[[:space:]]+$(echo "$old_ip" | sed 's/\./\\./g')/32" "$tmp/moved.log" || die "the dry run does not remove the old address from pg_hba.conf"
+ok "address changed in a copy of the inventory: the dry run replaces it in nginx.conf and in pg_hba.conf"
+if sshq "$web" "grep -q '$new_ip' /etc/nginx/nginx.conf" || sshq "$db" "sudo grep -q '$new_ip' /var/lib/pgsql/data/pg_hba.conf"; then die "the dry run changed a file on a server"; fi
+ask /
+[ "$code" = 200 ] || die "the site answers '$code' after the dry run"
+ok "the dry run changed nothing on a server; the site still answers"
+
+# ... and a firewall rule nobody wants any more is taken back by a real run. The base
+# role's firewall tasks only add rules, so each role removes what it no longer asks for.
+stale=192.0.2.77
+sshq "$db" "sudo firewall-cmd -q --permanent --add-rich-rule='rule family=\"ipv4\" source address=\"$stale\" port port=\"5432\" protocol=\"tcp\" accept' && sudo firewall-cmd -q --reload" || die "could not plant a stale firewall rule on $db"
+sshq "$app1" "sudo ufw allow from $stale to any port 8000 proto tcp >/dev/null" || die "could not plant a stale firewall rule on $app1"
+play "$tmp/stale.log" playbooks/stack.yml || { tail -25 "$tmp/stale.log"; die "stack.yml with stale firewall rules planted"; }
+rules=$(sshq "$db" "sudo firewall-cmd --list-rich-rules; sudo firewall-cmd --permanent --list-rich-rules")
+case "$rules" in *"$stale"*) die "the firewall on $db still lets $stale reach port 5432" ;; esac
+for h in $apps; do
+  case "$rules" in *"source address=\"$(ip_of "$h")\" port port=\"5432\""*) ;; *) die "the firewall on $db lost the rule for $h" ;; esac
+done
+rules=$(sshq "$app1" sudo ufw status)
+case "$rules" in *"$stale"*) die "the firewall on $app1 still lets $stale reach port 8000" ;; esac
+echo "$rules" | grep -Eq "^8000/tcp +ALLOW +$(echo "$web_ip" | sed 's/\./\\./g') " || die "the firewall on $app1 lost the web server's rule for port 8000"
+ok "firewall rules for an address that left the list are taken back; the wanted rules stay"
 
 echo "app-lab: PASS"

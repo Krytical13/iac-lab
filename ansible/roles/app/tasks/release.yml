@@ -1,0 +1,74 @@
+---
+# roles/app/tasks/release.yml — put the release named by app_release on this server and make
+# it the one that runs. Used by the role's main task file and, on its own, by
+# playbooks/release.yml (include_role with tasks_from: release).
+#
+# A release is a directory. Which one runs is a link, /opt/visits/current.
+# Releasing is: copy the directory, move the link, restart, ask the app whether
+# it is well. Rolling back is moving the link again.
+- name: Note which release runs now
+  ansible.builtin.stat:
+    path: /opt/visits/current
+  register: app_current
+
+# Outside the block below on purpose: a release number that does not exist in
+# the role fails here, before anything on the server has been touched.
+- name: Copy the release
+  ansible.builtin.copy:
+    src: "releases/{{ app_release }}/"
+    dest: "/opt/visits/releases/{{ app_release }}/"
+    owner: root
+    group: root
+    mode: "0644"
+    directory_mode: "0755"
+
+# block/rescue: if any task in the block fails, the tasks under rescue run
+# instead of the play stopping right there.
+- name: Switch to the release and check it
+  block:
+    - name: Point "current" at the release
+      ansible.builtin.file:
+        src: "releases/{{ app_release }}"
+        dest: /opt/visits/current
+        state: link
+      register: app_link
+
+    - name: Restart the app
+      ansible.builtin.systemd:
+        name: visits
+        state: restarted
+        daemon_reload: true
+      when: app_link is changed or app_restart
+
+    # /healthz reads what the page reads. The app needs a moment to start, so
+    # ask up to ten times, two seconds apart, before calling it a failure.
+    - name: Ask the app whether it is well
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ app_port }}/healthz"
+        status_code: 200
+      register: app_health
+      retries: 10
+      delay: 2
+      until: app_health.status == 200
+  rescue:
+    - name: Point "current" back at the release that worked
+      ansible.builtin.file:
+        src: "{{ app_current.stat.lnk_target }}"
+        dest: /opt/visits/current
+        state: link
+      when: app_current.stat.exists
+
+    - name: Restart the app on the release that worked
+      ansible.builtin.systemd:
+        name: visits
+        state: restarted
+      when: app_current.stat.exists
+
+    # The rescue has put the server back, but the release did fail: say so and
+    # fail this server, so that the play does not go on to the next one.
+    - name: Report the failed release
+      ansible.builtin.fail:
+        msg: >-
+          Release {{ app_release }} did not pass its health check on {{ inventory_hostname }}.
+          {{ ('The server is back on release ' ~ (app_current.stat.lnk_target | basename) ~ '.')
+             if app_current.stat.exists else 'There was no earlier release to go back to.' }}

@@ -81,18 +81,44 @@
 # which address, proving itself how. One line per server of the group, each for
 # one address (/32), this one database and this one login. The address comes
 # from the inventory, because the app servers are not part of this play.
+#
+# blockinfile owns the lines between its two marker comments and nothing else in
+# the file. The block is rewritten from the group on every run, so a server
+# that left the group, or got a new address, loses its old line.
 - name: Let each app server log in to this one database with its password
-  community.postgresql.postgresql_pg_hba:
-    dest: "{{ db_data_dir }}/pg_hba.conf"
-    contype: host
-    databases: "{{ db_name }}"
-    users: "{{ db_user }}"
-    source: "{{ hostvars[item].ansible_host }}/32"
-    method: scram-sha-256
-  loop: "{{ groups[db_client_group] | default([]) }}"
-  become: true
-  become_user: postgres
+  ansible.builtin.blockinfile:
+    path: "{{ db_data_dir }}/pg_hba.conf"
+    marker: "# {mark} app servers (written by the db role from the {{ db_client_group }} group)"
+    block: |
+      {% for address in db_client_addresses %}
+      host    {{ db_name }}    {{ db_user }}    {{ address }}/32    scram-sha-256
+      {% endfor %}
+    owner: postgres
+    group: postgres
+    mode: "0600"
   notify: Reload postgresql
+
+# The firewall rules for the database port come from group_vars/db_servers.yml,
+# one per app server, and the base role's firewall tasks only ever ADD rules. A
+# server that left the group, or got a new address, would keep its old rule for
+# good. These two tasks take such rules back: read what the firewall has, then
+# remove every rule for this port whose source is not an app server today.
+- name: Read the firewall's rules
+  ansible.posix.firewalld_info:
+    active_zones: true
+  register: db_firewall
+
+- name: Close the database port to addresses that are no longer app servers
+  ansible.posix.firewalld:
+    rich_rule: "{{ item }}"
+    permanent: true
+    immediate: true
+    state: disabled
+  loop: >-
+    {{ db_firewall.firewalld_info.zones[db_firewall.firewalld_info.default_zone].rich_rules
+       | select('search', 'port="' ~ db_port ~ '"')
+       | reject('search', 'source address="(' ~ (db_client_addresses | map('regex_escape') | join('|')) ~ ')"')
+       | list }}
 
 - name: Create the directory for the nightly dumps
   ansible.builtin.file:

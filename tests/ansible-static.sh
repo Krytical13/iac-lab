@@ -4,7 +4,8 @@
 #   2. the lab inventory directory parses with no warning (a stray file in an
 #      inventory directory is read as a second inventory source)
 #   3. site.yml and every playbook in playbooks/ pass --syntax-check
-#   4. ansible-lint is clean (profile from ansible/.ansible-lint)
+#   4. the app's releases (roles/app/files/releases/) compile as Python
+#   5. ansible-lint is clean (profile from ansible/.ansible-lint)
 # Needs ansible-core and ansible-lint (pipx install ansible-lint). When the
 # Terraform-written hosts.yml is absent (CI, a fresh fork) the example file
 # stands in for it.
@@ -63,6 +64,17 @@ for pb in site.yml playbooks/*.yml; do
     echo "ok   $pb"
   else
     tail -5 "$tmp/syntax.log"; echo "FAIL: syntax-check $pb"; fail=1
+  fi
+done
+
+step "the app's releases are valid Python"
+# Compiled only, not run: the app needs a database to do anything. The compiled
+# files go to the temporary directory, not next to the sources.
+for rel in roles/app/files/releases/*/visits.py; do
+  if PYTHONPYCACHEPREFIX="$tmp/pyc" python3 -m py_compile "$rel" 2>"$tmp/py.log"; then
+    echo "ok   $rel"
+  else
+    cat "$tmp/py.log"; echo "FAIL: $rel does not compile"; fail=1
   fi
 done
 
