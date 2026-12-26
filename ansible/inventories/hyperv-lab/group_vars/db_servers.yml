@@ -1,6 +1,7 @@
 ---
 # inventories/hyperv-lab/group_vars/db_servers.yml — what a database server
 # needs beyond the baseline: port 5432, open to the app servers and nobody else.
+# The group is yours to create: the App guide adds db_servers to groups.yml.
 #
 # The list is BUILT from the app_servers group, one rule per server, so a server
 # Terraform adds gets its rule on the next run. Read the expression left to right:

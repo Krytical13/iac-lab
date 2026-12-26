@@ -1,7 +1,8 @@
 ---
 # playbooks/web.yml — the web server on its own: nginx with HTTPS, serving one
 # static page. Which host is a web server is decided in
-# inventories/hyperv-lab/groups.yml; its open ports are in group_vars/web_servers.yml.
+# inventories/hyperv-lab/groups.yml (the App guide adds the group there); its
+# open ports are in group_vars/web_servers.yml.
 # playbooks/stack.yml runs the same role with the app servers behind it.
 - name: Web server
   hosts: web_servers

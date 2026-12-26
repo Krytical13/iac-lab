@@ -1,0 +1,40 @@
+name: stack
+
+on:
+  push:
+  pull_request:
+
+# The job only reads the repository.
+permissions:
+  contents: read
+
+# What the App guide adds and a runner can check without a host. It has a
+# workflow of its own so that validate.yml stays the file the Terraform guide's
+# pipeline module walks through. The app's roles and playbooks need nothing
+# here: the ansible job in validate.yml lints and syntax-checks every one.
+# Actions are pinned to commits here too; tests/actions-pinned.sh checks every
+# workflow in this directory.
+jobs:
+  app-servers:
+    name: app servers (terraform test) + push-images
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: "1.16.6"
+          terraform_wrapper: false
+
+      # app-servers.tf is optional (a copy of app-servers.tf.example). The
+      # script switches it on, runs its tests from tests-app/, and checks that
+      # the three fixed VMs' tests still pass with it. Every provider is mocked.
+      - name: tests/tf-test-app.sh
+        run: tests/tf-test-app.sh
+
+      # scripts/push-images.sh copies images and seeds to the Hyper-V host.
+      # This runs it with stand-ins for ssh and scp: a file the host does not
+      # have is copied, one it has is skipped, and a host that cannot be
+      # reached stops the script with a message.
+      - name: tests/push-images.sh
+        run: tests/push-images.sh

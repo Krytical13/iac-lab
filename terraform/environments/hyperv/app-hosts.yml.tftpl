@@ -1,0 +1,19 @@
+---
+# Written by Terraform (terraform/environments/hyperv/app-servers.tf) from the
+# addresses the app servers reported. Do not edit by hand; re-run terraform apply.
+# Ansible reads every file in this directory: these hosts join the linux group
+# that hosts.yml defines (and get its connection settings) and form a group of
+# their own, app_servers.
+all:
+  children:
+    linux:
+      hosts:%{ if length(hosts) == 0 } {}%{ endif }
+%{ for name, ip in hosts ~}
+        ${name}:
+          ansible_host: ${ip}
+%{ endfor ~}
+    app_servers:
+      hosts:%{ if length(hosts) == 0 } {}%{ endif }
+%{ for name, ip in hosts ~}
+        ${name}:
+%{ endfor ~}

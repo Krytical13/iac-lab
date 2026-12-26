@@ -1,8 +1,9 @@
 ---
 # playbooks/db.yml — the database server: PostgreSQL with one database, one
 # login, access for the app servers only, and a nightly dump. Which host is a
-# database server is decided in inventories/hyperv-lab/groups.yml; the port it
-# opens, and to whom, is in group_vars/db_servers.yml.
+# database server is decided in inventories/hyperv-lab/groups.yml (the App guide
+# adds the group there); the port it opens, and to whom, is in
+# group_vars/db_servers.yml.
 - name: Database server
   hosts: db_servers
   become: true

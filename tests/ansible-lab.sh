@@ -24,11 +24,10 @@ recap_ok() { # recap_ok LOG HOSTS: every host line shows changed=0 and failed=0
   [ "$(echo "$recap" | grep -c 'changed=0 ')" -eq "$2" ] || return 1
   [ "$(echo "$recap" | grep -c 'failed=0 ')" -eq "$2" ] || return 1
 }
-# Every host in the linux group of the inventory Terraform wrote: the three fixed VMs
-# and however many app servers var.app_servers names.
-hosts=$(ansible-inventory --list | jq -r '.linux.hosts // [] | .[]' | xargs)
+# The three fixed VMs, then the App guide's servers if app-servers.tf is switched on
+# (Terraform then writes them into app-hosts.yml as the group app_servers).
+hosts="ubuntu-lab-01 rocky-lab-01 vault-lab-01 $(ansible-inventory --list | jq -r '.app_servers.hosts // [] | .[]' | xargs)"
 want=$(echo "$hosts" | wc -w)
-[ "$want" -ge 3 ] || die "the inventory lists $want Linux host(s); the lab has at least three (has terraform apply run?)"
 docker_host=ubuntu-lab-01
 
 # 1. ping

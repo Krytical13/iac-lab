@@ -17,6 +17,7 @@ tf.log
 
 # Written by Terraform from the VMs' real addresses
 ansible/inventories/hyperv-lab/hosts.yml
+ansible/inventories/hyperv-lab/app-hosts.yml
 
 # Ansible: the vault password, third-party roles from Galaxy, retry files
 ansible/.vault_pass

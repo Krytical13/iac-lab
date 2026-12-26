@@ -69,15 +69,3 @@ variable "vm_path" {
   type        = string
   default     = "C:\\HyperV\\VMs"
 }
-
-variable "app_servers" {
-  description = "Names of the app servers: one VM for each name, all from the one module block in app-servers.tf"
-  type        = set(string)
-  default     = ["app-lab-01", "app-lab-02"]
-}
-
-variable "app_server_memory_mb" {
-  description = "Memory in MB for each app server (a small Python service: 1 GB is plenty)"
-  type        = number
-  default     = 1024
-}
