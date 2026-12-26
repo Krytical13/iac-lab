@@ -52,7 +52,7 @@ To switch it on: copy `terraform/environments/hyperv/app-servers.tf.example` to 
 | `playbooks/stack.yml` | All three tiers in order: database, app servers, then the web server passing requests to the app servers |
 | `playbooks/release.yml` | Puts a release of the app on the app servers one at a time, checks each one, and puts the old release back on a server that fails the check |
 
-Which release runs is the line `app_release` in `group_vars/app_servers.yml`. `scripts/ask.sh <url> <seconds>` asks the site again and again and counts the answers by status and by server, which is how you see that a release drops no visitor.
+Which release runs is the line `app_release` in `group_vars/app_servers.yml`. `scripts/ask.sh <url> <seconds>` asks the site again and again and counts the answers by status and by server, which is how you see that a release drops no visitor. Stop it early with Ctrl-C, or with `kill $!` when it runs in the background: the request that was cut off is not counted. `tests/ask.sh` checks the script against a stand-in site on `127.0.0.1`.
 
 The database password is in `group_vars/linux/vault_app.yml`. It is a lab value encrypted with the same public lab password as the rest, so it shows the mechanism and protects nothing: replace it before you use these roles anywhere else. Access to the database and to the app's port is limited by address, in `pg_hba.conf` and in each server's firewall, and the roles remove a rule again when its address leaves the inventory.
 

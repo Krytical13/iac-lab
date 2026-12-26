@@ -38,3 +38,10 @@ jobs:
       # reached stops the script with a message.
       - name: tests/push-images.sh
         run: tests/push-images.sh
+
+      # scripts/ask.sh counts the site's answers during a release. This runs it
+      # against a stand-in site on 127.0.0.1: every answer is counted, a site
+      # that does not answer is counted as a failure, and a request that Ctrl-C
+      # cut off is not.
+      - name: tests/ask.sh
+        run: tests/ask.sh

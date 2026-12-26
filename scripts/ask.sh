@@ -21,7 +21,10 @@ trap 'stop=1' INT TERM
 
 end=$((SECONDS + seconds))
 while [ "$stop" -eq 0 ] && [ "$SECONDS" -lt "$end" ]; do
-  answer=$(curl -sk -m 3 -w '\n%{http_code}' "$url" 2>/dev/null)
+  answer=$(curl -sk -m 3 -w '\n%{http_code}' "$url" 2>/dev/null); curl_exit=$?
+  # Ctrl-C and kill reach curl as well as this script (an exit code above 128
+  # means a signal ended it). A request they cut off is not an answer.
+  [ "$stop" -eq 1 ] && [ "$curl_exit" -gt 128 ] && break
   code=${answer##*$'\n'}
   if [ "$code" = 200 ]; then
     ok=$((ok + 1))
