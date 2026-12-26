@@ -1,0 +1,15 @@
+---
+# playbooks/db-restore-drill.yml — prove that the nightly dump can be restored.
+# It runs the dump job, restores the file into a scratch database, compares the
+# row counts and drops the scratch database. Nothing in the live database changes.
+# Run it whenever you like; a backup nobody has restored is a hope, not a backup.
+- name: Restore drill
+  hosts: db_servers
+  become: true
+  tasks:
+    # tasks_from runs one task file of the role instead of its main one. The
+    # role's defaults (database name, dump directory) come with it.
+    - name: Dump, restore into a scratch database, compare, clean up
+      ansible.builtin.include_role:
+        name: db
+        tasks_from: restore-drill

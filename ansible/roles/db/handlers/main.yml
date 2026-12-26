@@ -1,0 +1,14 @@
+---
+# roles/db/handlers/main.yml — handlers run in the order they are written HERE,
+# not in the order tasks notify them. Restart comes first, so a run that changes
+# both a setting and an access rule restarts once and the reload finds nothing left to do.
+- name: Restart postgresql
+  ansible.builtin.service:
+    name: postgresql
+    state: restarted
+
+# pg_hba.conf is read again on a reload; open connections stay open.
+- name: Reload postgresql
+  ansible.builtin.service:
+    name: postgresql
+    state: reloaded

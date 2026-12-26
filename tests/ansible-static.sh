@@ -3,7 +3,7 @@
 #   1. collections and Galaxy roles from requirements.yml install (idempotent)
 #   2. the lab inventory directory parses with no warning (a stray file in an
 #      inventory directory is read as a second inventory source)
-#   3. site.yml passes --syntax-check
+#   3. site.yml and every playbook in playbooks/ pass --syntax-check
 #   4. ansible-lint is clean (profile from ansible/.ansible-lint)
 # Needs ansible-core and ansible-lint (pipx install ansible-lint). When the
 # Terraform-written hosts.yml is absent (CI, a fresh fork) the example file
@@ -55,9 +55,16 @@ else
   echo "FAIL: a wrong vault password did not fail loudly"; fail=1
 fi
 
-step "ansible-playbook site.yml --syntax-check"
-ansible-playbook -i "$inv" site.yml --syntax-check 2>&1 | tail -3 || true
-ansible-playbook -i "$inv" site.yml --syntax-check >/dev/null 2>&1 || { echo "FAIL: syntax-check"; fail=1; }
+step "ansible-playbook --syntax-check: site.yml and every playbook in playbooks/"
+# site.yml imports only some of them; a playbook that is run on its own (the
+# restore drill, a release) would otherwise never be parsed here.
+for pb in site.yml playbooks/*.yml; do
+  if ansible-playbook -i "$inv" "$pb" --syntax-check >"$tmp/syntax.log" 2>&1; then
+    echo "ok   $pb"
+  else
+    tail -5 "$tmp/syntax.log"; echo "FAIL: syntax-check $pb"; fail=1
+  fi
+done
 
 step "ansible-lint"
 if ! command -v ansible-lint >/dev/null; then

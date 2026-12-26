@@ -1,0 +1,65 @@
+# /etc/nginx/nginx.conf — written by the web role (roles/web/templates/nginx.conf.j2).
+# Changes made here by hand are replaced on the next run.
+# Every path is absolute on purpose: nginx resolves a relative path from the
+# directory of the file it was started with, and the role's check runs it on a
+# temporary copy somewhere else.
+user www-data;
+worker_processes auto;
+pid /run/nginx.pid;
+error_log /var/log/nginx/error.log;
+
+events {
+    worker_connections {{ web_worker_connections }};
+}
+
+http {
+    include /etc/nginx/mime.types;
+    default_type application/octet-stream;
+    access_log /var/log/nginx/access.log;
+    sendfile on;
+    server_tokens off;
+{% if web_backend_group %}
+
+    # The servers of the {{ web_backend_group }} group, one line each, taken from the
+    # inventory. nginx hands requests to them in turn. max_fails=0: nginx never
+    # takes a server out of the rotation by itself; a request a server cannot
+    # take is passed to the next one instead (proxy_next_upstream below).
+    upstream visits {
+{% for host in groups[web_backend_group] %}
+        server {{ hostvars[host].ansible_host }}:{{ web_backend_port }} max_fails=0;    # {{ host }}
+{% endfor %}
+    }
+{% endif %}
+
+    # Port 80 does one thing: send the visitor to the same page on HTTPS.
+    server {
+        listen 80 default_server;
+        server_name {{ web_server_name }};
+        return 301 https://$host$request_uri;
+    }
+
+    server {
+        listen 443 ssl default_server;
+        server_name {{ web_server_name }};
+
+        ssl_certificate     {{ web_tls_dir }}/{{ web_server_name }}.crt;
+        ssl_certificate_key {{ web_tls_dir }}/{{ web_server_name }}.key;
+        ssl_protocols TLSv1.2 TLSv1.3;
+
+{% if web_backend_group %}
+        location / {
+            proxy_pass http://visits;
+            proxy_set_header Host $host;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_set_header X-Forwarded-Proto https;
+            proxy_connect_timeout 2s;
+            # A server that refuses the connection, times out or answers with one of
+            # these errors does not get to answer: the request goes to the next one.
+            proxy_next_upstream error timeout http_500 http_502 http_503;
+        }
+{% else %}
+        root {{ web_root }};
+        index index.html;
+{% endif %}
+    }
+}

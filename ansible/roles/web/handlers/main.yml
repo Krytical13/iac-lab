@@ -1,0 +1,9 @@
+---
+# roles/web/handlers/main.yml — a handler runs once, at the end of the play, and
+# only if a task that names it reported "changed". Reload, not restart: nginx
+# starts new worker processes with the new configuration and lets the old ones
+# finish the requests they are serving, so no visitor is cut off.
+- name: Reload nginx
+  ansible.builtin.service:
+    name: nginx
+    state: reloaded

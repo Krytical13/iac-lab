@@ -1,0 +1,22 @@
+---
+# roles/web/defaults/main.yml — every setting of the web role, with the value
+# the lab uses. Override one in group_vars, or for one run with -e.
+
+# The name the site answers to and the certificate is made for. .example is
+# reserved for documentation, so this can never be someone's real site.
+web_server_name: lab.example
+
+# How long the self-signed certificate is valid. 825 days is the longest a
+# browser accepts from an authority; a self-signed one could say anything.
+web_cert_days: 825
+
+# Where requests go. Empty: nginx serves one static page from web_root.
+# A group name: nginx passes every request to the servers of that group.
+web_backend_group: ""
+web_backend_port: 8000
+
+# nginx's limit of open connections per worker process (its own default is 512).
+web_worker_connections: 768
+
+web_root: /var/www/lab
+web_tls_dir: /etc/nginx/tls

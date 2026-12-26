@@ -1,0 +1,22 @@
+---
+# playbooks/web.yml — the web server on its own: nginx with HTTPS, serving one
+# static page. Which host is a web server is decided in
+# inventories/hyperv-lab/groups.yml; its open ports are in group_vars/web_servers.yml.
+# playbooks/stack.yml runs the same role with the app servers behind it.
+- name: Web server
+  hosts: web_servers
+  become: true
+  pre_tasks:
+    # The ports first, with the base role's own firewall tasks, so there is one
+    # firewall mechanism in the lab. tasks_from runs one task file of a role
+    # instead of all of it; vars_from loads the role's variables for this OS
+    # family, which the role's main task file would otherwise have loaded.
+    - name: Open this group's ports
+      ansible.builtin.include_role:
+        name: base
+        tasks_from: firewall
+        vars_from: "{{ ansible_facts['os_family'] }}"
+      tags: [firewall]
+  roles:
+    - role: web
+      tags: [web]

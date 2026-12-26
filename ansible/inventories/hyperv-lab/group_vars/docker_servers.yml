@@ -14,4 +14,6 @@ base_sysctl_overrides:
 # Nothing to add to the firewall for Docker itself: Docker writes its own
 # iptables rules AHEAD of ufw, so a published port (-p) is reachable whether
 # ufw allows it or not. Module 08 shows this and the DOCKER-USER chain.
-extra_firewall_rules: []
+# That is why extra_firewall_rules is NOT set here. A host can sit in several
+# groups (ubuntu-lab-01 is also a web server), and when two groups set the same
+# list one of them silently wins. Each list is set in one place only.
