@@ -24,11 +24,23 @@
 #      started again, /healthz is 200 within 30 s
 #  12. an app server's address changed in a COPY of the inventory: stack.yml --check --diff
 #      shows the new address replacing the old one in nginx.conf and in pg_hba.conf, and
-#      nothing on a server has changed; a firewall rule for an address that is no longer
-#      in the list is removed by the next real run
+#      nothing on a server has changed
+#  13. a firewall rule for an address that is no longer in the list is removed by the next
+#      real run, and the wanted rules stay
+#  14. playbooks/release.yml -e app_release=2 with scripts/ask.sh asking the whole time:
+#      one server at a time, no visitor gets an error, both servers end on release 2
+#  15. release 3 cannot read the table: the play fails on the first server, puts that server
+#      back on release 2 and never reaches the second; still no visitor got an error
+#  16. release 1 again (rolling back is a release like any other): both servers on release 1
+#
+# tests/app-lab.sh --stack-first   is for servers that have only the baseline (a lab rebuilt
+# from its images): it runs stack.yml before web.yml and db.yml ever have, checks that the
+# site answers from every app server, and then goes through the list above.
 set -uo pipefail
 cd "$(dirname "$0")/../ansible" || exit 2
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+mode=${1:-}
+case "$mode" in ''|--stack-first) ;; *) echo "usage: tests/app-lab.sh [--stack-first]" >&2; exit 2 ;; esac
 die() { echo "FAIL: $*"; echo "app-lab: FAIL"; exit 1; }
 ok() { echo "ok   $*"; }
 ip_of() { ansible-inventory --host "$1" | jq -r .ansible_host; }
@@ -65,6 +77,33 @@ site_ok() { # https answers 200 and the page names the web server
   [ "$code" = 200 ] || { echo "https://$web answered '$code'"; return 1; }
   case "$body" in *"$web"*) return 0 ;; *) echo "the page does not name $web"; return 1 ;; esac
 }
+
+ask() { # ask PATH: sets code and body
+  body=$(curl -sk -m 5 -w '\n%{http_code}' "https://$web_ip$1"); code=${body##*$'\n'}; body=${body%$'\n'*}
+}
+ten_visits() { # ten requests through the web server: all 200, every app server answers, the count rises by one
+  local i server count seen="" h; last=""
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    ask /
+    [ "$code" = 200 ] || die "request $i to https://$web/ answered '$code': $body"
+    server=$(echo "$body" | sed -n 's/^server: //p'); count=$(echo "$body" | sed -n 's/^visits: //p')
+    [ -n "$server" ] && [ -n "$count" ] || die "request $i: the page has no 'server:' or no 'visits:' line: $body"
+    [ -z "$last" ] || [ "$count" -eq $((last + 1)) ] || die "request $i: the count went from $last to $count (expected $((last + 1)))"
+    last=$count; seen="$seen $server"
+  done
+  for h in $apps; do
+    case " $seen " in *" $h "*) ;; *) die "ten requests and $h never answered (answers came from:$seen)" ;; esac
+  done
+}
+
+# Only with --stack-first: the whole stack from one playbook, on servers that had only the baseline.
+if [ "$mode" = "--stack-first" ]; then
+  if sshq "$web" 'command -v nginx' >/dev/null 2>&1; then die "--stack-first is for servers that have only the baseline, and $web already has nginx"; fi
+  if sshq "$db" 'command -v psql' >/dev/null 2>&1; then die "--stack-first is for servers that have only the baseline, and $db already has PostgreSQL"; fi
+  play "$tmp/first.log" playbooks/stack.yml || { tail -25 "$tmp/first.log"; die "stack.yml on servers that had only the baseline"; }
+  ten_visits
+  ok "stack.yml alone, on servers that had only the baseline: ten requests, all 200, every app server answered"
+fi
 
 # 1. the web server, twice
 twice web playbooks/web.yml 1
@@ -133,21 +172,7 @@ stack_hosts=$(( 2 + $(echo "$apps" | wc -w) ))
 twice stack playbooks/stack.yml "$stack_hosts"
 
 # 10. through the web server to both app servers and one database
-ask() { # ask PATH: sets code and body
-  body=$(curl -sk -m 5 -w '\n%{http_code}' "https://$web_ip$1"); code=${body##*$'\n'}; body=${body%$'\n'*}
-}
-seen=""; last=""
-for i in 1 2 3 4 5 6 7 8 9 10; do
-  ask /
-  [ "$code" = 200 ] || die "request $i to https://$web/ answered '$code': $body"
-  server=$(echo "$body" | sed -n 's/^server: //p'); count=$(echo "$body" | sed -n 's/^visits: //p')
-  [ -n "$server" ] && [ -n "$count" ] || die "request $i: the page has no 'server:' or no 'visits:' line: $body"
-  [ -z "$last" ] || [ "$count" -eq $((last + 1)) ] || die "request $i: the count went from $last to $count (expected $((last + 1)))"
-  last=$count; seen="$seen $server"
-done
-for h in $apps; do
-  case " $seen " in *" $h "*) ;; *) die "ten requests and $h never answered (answers came from:$seen)" ;; esac
-done
+ten_visits
 ok "ten requests: all 200, every app server answered, the count rose by one each time (now $last)"
 play "$tmp/drill2.log" playbooks/db-restore-drill.yml || { tail -25 "$tmp/drill2.log"; die "db-restore-drill.yml with rows in the table"; }
 restored=$(grep -o 'The restored copy holds [0-9]*' "$tmp/drill2.log" | head -1 | grep -o '[0-9]*$')
@@ -186,7 +211,7 @@ ask /
 [ "$code" = 200 ] || die "the site answers '$code' after the dry run"
 ok "the dry run changed nothing on a server; the site still answers"
 
-# ... and a firewall rule nobody wants any more is taken back by a real run. The base
+# 13. a firewall rule nobody wants any more is taken back by a real run. The base
 # role's firewall tasks only add rules, so each role removes what it no longer asks for.
 stale=192.0.2.77
 sshq "$db" "sudo firewall-cmd -q --permanent --add-rich-rule='rule family=\"ipv4\" source address=\"$stale\" port port=\"5432\" protocol=\"tcp\" accept' && sudo firewall-cmd -q --reload" || die "could not plant a stale firewall rule on $db"
@@ -201,5 +226,68 @@ rules=$(sshq "$app1" sudo ufw status)
 case "$rules" in *"$stale"*) die "the firewall on $app1 still lets $stale reach port 8000" ;; esac
 echo "$rules" | grep -Eq "^8000/tcp +ALLOW +$(echo "$web_ip" | sed 's/\./\\./g') " || die "the firewall on $app1 lost the web server's rule for port 8000"
 ok "firewall rules for an address that left the list are taken back; the wanted rules stay"
+
+# 14 to 16: releases, with visitors on the site the whole time
+[ -f playbooks/release.yml ] || die "playbooks/release.yml does not exist"
+ask_pid=""
+asking_start() { # scripts/ask.sh in the background, until asking_stop
+  ../scripts/ask.sh "https://$web_ip/" 1800 >"$tmp/tally" 2>&1 & ask_pid=$!
+  trap 'kill "$ask_pid" 2>/dev/null; rm -rf "$tmp"' EXIT
+  sleep 2
+}
+asking_stop() { # stop it and read its one line into tally
+  kill -TERM "$ask_pid" 2>/dev/null; wait "$ask_pid" 2>/dev/null; ask_pid=""
+  trap 'rm -rf "$tmp"' EXIT
+  tally=$(cat "$tmp/tally")
+}
+no_errors() { # the tally shows answers, and none of them was an error
+  local good; good=$(echo "$tally" | sed -n 's/^200: \([0-9]*\) .*/\1/p')
+  [ "${good:-0}" -ge 10 ] || return 1
+  case "$tally" in *"other: 0 "*) return 0 ;; *) return 1 ;; esac
+}
+all_on() { # all_on N: every app server runs release N, and the site says so
+  local h r i
+  for h in $apps; do
+    r=$(sshq "$h" 'basename "$(readlink /opt/visits/current)"')
+    [ "$r" = "$1" ] || { echo "$h runs release '$r', not release $1"; return 1; }
+  done
+  for i in 1 2 3 4 5 6; do
+    ask /
+    [ "$code" = 200 ] || { echo "the site answered '$code'"; return 1; }
+    case "$body" in "visits, release $1"*) ;; *) echo "the page does not say release $1: $body"; return 1 ;; esac
+  done
+}
+
+# 14. a good release
+asking_start
+play "$tmp/rel2.log" playbooks/release.yml -e app_release=2 || { asking_stop; tail -25 "$tmp/rel2.log"; die "release.yml -e app_release=2"; }
+asking_stop
+batches=$(grep -c '^PLAY \[' "$tmp/rel2.log")
+[ "$batches" -eq "$(echo "$apps" | wc -w)" ] || die "release.yml ran $batches batch(es); one server at a time means one for each app server"
+all_on 2 || die "after releasing 2"
+no_errors || die "visitors got errors while release 2 went out: $tally"
+ok "release 2, one server at a time, with visitors on the site: $tally"
+
+# 15. a release that cannot work
+asking_start
+if play "$tmp/rel3.log" playbooks/release.yml -e app_release=3; then asking_stop; die "release 3 cannot read the table, and release.yml reported success"; fi
+asking_stop
+grep -q "Release 3 did not pass its health check on $app1" "$tmp/rel3.log" || { tail -25 "$tmp/rel3.log"; die "release.yml failed, but not with the health check's message for $app1"; }
+recap=$(sed -n '/PLAY RECAP/,/^$/p' "$tmp/rel3.log")
+echo "$recap" | grep -Eq "^$app1 .*failed=[1-9]" || die "the recap does not show $app1 as failed"
+for h in ${apps#* }; do
+  if echo "$recap" | grep -q "^$h "; then die "the play went on to $h after $app1 had failed"; fi
+done
+all_on 2 || die "after the failed release 3"
+no_errors || die "visitors got errors while release 3 failed: $tally"
+ok "release 3 failed its health check on $app1, which is back on release 2; the play never reached the next server: $tally"
+
+# 16. back to release 1
+asking_start
+play "$tmp/rel1.log" playbooks/release.yml -e app_release=1 || { asking_stop; tail -25 "$tmp/rel1.log"; die "release.yml -e app_release=1"; }
+asking_stop
+all_on 1 || die "after going back to release 1"
+no_errors || die "visitors got errors while going back to release 1: $tally"
+ok "release 1 again, the same way: $tally"
 
 echo "app-lab: PASS"
