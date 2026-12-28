@@ -45,3 +45,10 @@ jobs:
       # cut off is not.
       - name: tests/ask.sh
         run: tests/ask.sh
+
+      # tests/app-lab.sh counts with a number it reads from the app's page. This
+      # runs that part against a stand-in curl: ten good pages are accepted, and
+      # a page whose count is not a number stops the test without running
+      # anything written on that line.
+      - name: tests/app-lab-page.sh
+        run: tests/app-lab-page.sh
