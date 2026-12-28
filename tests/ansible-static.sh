@@ -35,8 +35,10 @@ galaxy_up() {
 
 # Galaxy being down is not a fault in this project. The same role and
 # collections come from their GitHub repositories, at the tags that
-# requirements-git.yml names. --no-deps: a Git source cannot ask Galaxy what a
-# collection depends on, so that file lists the dependencies itself.
+# requirements-git.yml names. --no-deps: nothing is looked up. Without it, a
+# dependency that the file does not list would be looked up at Galaxy and the
+# install would stop there. So the file lists the dependencies itself, and a
+# check further down says when one is missing.
 shown='was installed successfully|Nothing to do|already installed|Skipping'
 from_git=0
 install_from_git() {
