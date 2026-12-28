@@ -5,15 +5,15 @@
 #
 #   ansible-galaxy install -r requirements-git.yml --no-deps
 #
-# Use requirements.yml whenever Galaxy answers: it downloads one small archive
-# per collection, while this file clones each whole repository (it needs git
-# and takes longer).
+# Use requirements.yml whenever Galaxy answers. It is the list every Ansible
+# project has: it takes version ranges, Galaxy works out the dependencies, and a
+# second run finds nothing to do. This file needs git, names one tag per entry
+# (a Git source has no ranges) and installs everything again on every run.
 #
-# A Git source has no version ranges: each entry names one tag. These are the
-# tags the project's checks last passed with. When you raise one, read that
-# collection's galaxy.yml for "dependencies" — --no-deps means nothing arrives
-# that is not listed here, and tests/ansible-static.sh says so if something is
-# missing.
+# These are the tags the project's checks last passed with. When you raise one,
+# read that collection's galaxy.yml for "dependencies": with --no-deps nothing
+# arrives that is not listed here, and tests/ansible-static.sh says so if
+# something is missing.
 collections:
   - name: https://github.com/ansible-collections/ansible.posix.git
     type: git
