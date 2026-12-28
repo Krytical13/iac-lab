@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Static checks on the Ansible project, run from anywhere:
-#   1. collections and Galaxy roles from requirements.yml install (idempotent);
-#      when galaxy.ansible.com is down, the same content comes from GitHub
+#   1. the role and the collections install from their GitHub repositories
 #      (requirements-git.yml)
-#   2. requirements-git.yml names everything requirements.yml names, and no
-#      collection is left without something it depends on
+#   2. requirements-git.yml names everything requirements.yml names, each entry
+#      at the commit its release tag names, and no collection is left without
+#      something it depends on
 #   3. the lab inventory directory parses with no warning (a stray file in an
 #      inventory directory is read as a second inventory source)
 #   4. site.yml and every playbook in playbooks/ pass --syntax-check
@@ -12,9 +12,16 @@
 #      the inventory, parse and give the web server its ports
 #   6. the app's releases (roles/app/files/releases/) compile as Python
 #   7. ansible-lint is clean (profile from ansible/.ansible-lint)
-# Needs ansible-core and ansible-lint (pipx install ansible-lint). When the
+# Needs ansible-core, ansible-lint (pipx install ansible-lint) and git. When the
 # Terraform-written hosts.yml is absent (CI, a fresh fork) the example file
 # stands in for it.
+#
+# Nothing here comes from Ansible Galaxy. galaxy.ansible.com has been offline
+# since 26 December 2026 because of a security incident, and whether anything it
+# served was altered has not been said. Until its operators say it is clean, the
+# project installs from GitHub. FROM_GALAXY=1 brings the earlier order back:
+# requirements.yml from Galaxy first, the GitHub list only when Galaxy does not
+# answer.
 set -uo pipefail
 cd "$(dirname "$0")/../ansible" || exit 2
 fail=0
@@ -27,63 +34,96 @@ step() { printf '\n== %s\n' "$*"; }
 # that file is missing. The lab password is public, so a stand-in is harmless.
 [ -f .vault_pass ] || { echo labpassword > .vault_pass; echo "(created .vault_pass with the lab password)"; }
 
-# Does galaxy.ansible.com answer? Asked only after an install has failed, to tell
-# "Galaxy is down" from "requirements.yml is wrong".
+# Does galaxy.ansible.com answer? Asked only with FROM_GALAXY=1 and only after an
+# install has failed, to tell "Galaxy is down" from "requirements.yml is wrong".
 galaxy_up() {
   python3 -c 'import urllib.request; urllib.request.urlopen("https://galaxy.ansible.com/api/", timeout=20)' >/dev/null 2>&1
 }
 
-# Galaxy being down is not a fault in this project. The same role and
-# collections come from their GitHub repositories, at the tags that
-# requirements-git.yml names. --no-deps: nothing is looked up. Without it, a
-# dependency that the file does not list would be looked up at Galaxy and the
-# install would stop there. So the file lists the dependencies itself, and a
-# check further down says when one is missing.
+# The role and the collections from their GitHub repositories, at the commits
+# that requirements-git.yml names. --no-deps: nothing is looked up. Without it, a
+# dependency that the file does not list would be looked up at Galaxy. So the
+# file lists the dependencies itself, and a check further down says when one is
+# missing.
 shown='was installed successfully|Nothing to do|already installed|Skipping'
 from_git=0
 install_from_git() {
-  echo "(galaxy.ansible.com is not answering: installing from GitHub instead, requirements-git.yml)"
   if ansible-galaxy install -r requirements-git.yml --no-deps >"$tmp/galaxy-git.log" 2>&1; then
     from_git=1; grep -E "$shown" "$tmp/galaxy-git.log" | head -9
   else
-    cat "$tmp/galaxy-git.log"; echo "FAIL: requirements did not install from GitHub either"; fail=1
+    cat "$tmp/galaxy-git.log"; echo "FAIL: requirements did not install from GitHub"; fail=1
   fi
 }
 
-step "ansible-galaxy install -r requirements.yml"
-if ansible-galaxy install -r requirements.yml >"$tmp/galaxy.log" 2>&1; then
-  grep -E "$shown" "$tmp/galaxy.log" | head -9
-elif galaxy_up; then
-  cat "$tmp/galaxy.log"; echo "FAIL: requirements did not install"; fail=1
+if [ "${FROM_GALAXY:-0}" = 1 ]; then
+  step "ansible-galaxy install -r requirements.yml"
+  if ansible-galaxy install -r requirements.yml >"$tmp/galaxy.log" 2>&1; then
+    grep -E "$shown" "$tmp/galaxy.log" | head -9
+  elif galaxy_up; then
+    cat "$tmp/galaxy.log"; echo "FAIL: requirements did not install"; fail=1
+  else
+    grep -m1 -E 'HTTP Code|ERROR' "$tmp/galaxy.log"
+    echo "(galaxy.ansible.com is not answering: installing from GitHub instead, requirements-git.yml)"
+    install_from_git
+  fi
 else
-  grep -m1 -E 'HTTP Code|ERROR' "$tmp/galaxy.log"
+  step "ansible-galaxy install -r requirements-git.yml --no-deps"
   install_from_git
 fi
 
-step "requirements-git.yml: everything requirements.yml names, at a tag that fits"
+step "requirements-git.yml: everything requirements.yml names, at a release that fits"
 # One line per entry of requirements.yml: name, "min" (a >= range) or "exact", version.
 want=$(awk '$1=="-" && $2=="name:" {n=$3} $1=="version:" {v=$2; gsub(/"/,"",v); k=(v ~ /^>=/) ? "min" : "exact"; sub(/^>=/,"",v); print n, k, v}' requirements.yml)
+pins=""
 if [ ! -f requirements-git.yml ]; then
   echo "FAIL: requirements-git.yml does not exist"; fail=1
 else
-  # One line per entry of requirements-git.yml: the repository's name without
-  # .git (for a collection that is its name), and the tag.
-  have=$(awk '$1=="-" && $2=="name:" {n=$3; sub(/.*\//,"",n); sub(/\.git$/,"",n)} $1=="version:" {v=$2; gsub(/"/,"",v); print n, v}' requirements-git.yml)
+  # One line per entry of requirements-git.yml: the repository, its name without
+  # .git (for a collection that is its name), the commit, and the release that
+  # the comment beside the commit names.
+  pins=$(awk '$1=="-" && $2=="name:" {u=$3; n=$3; sub(/.*\//,"",n); sub(/\.git$/,"",n)} $1=="src:" {u=$2} $1=="version:" {c=$2; gsub(/"/,"",c); print u, n, c, ($3=="#" ? $4 : "-")}' requirements-git.yml)
   while read -r name kind ver; do
-    pin=$(echo "$have" | awk -v n="$name" '$1==n {print $2}')
-    if [ -z "$pin" ]; then
+    read -r _ _ commit rel < <(echo "$pins" | awk -v n="$name" '$2==n'; echo)
+    if [ -z "$commit" ]; then
       echo "FAIL: $name is in requirements.yml and not in requirements-git.yml"; fail=1
+    elif ! [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$rel" =~ ^[0-9.]+$ ]]; then
+      echo "FAIL: $name: requirements-git.yml must name a full commit, with its release beside it (version: \"<40 characters>\"  # 1.2.3)"; fail=1
     elif ! [[ "$ver" =~ ^[0-9.]+$ ]]; then
       echo "FAIL: $name: this check reads only \">=X\" and exact versions in requirements.yml, not \"$ver\""; fail=1
-    elif [ "$kind" = exact ] && [ "$pin" != "$ver" ]; then
-      echo "FAIL: $name is $ver in requirements.yml and $pin in requirements-git.yml"; fail=1
-    elif [ "$(printf '%s\n%s\n' "$ver" "$pin" | sort -V | head -1)" != "$ver" ]; then
-      echo "FAIL: $name $pin in requirements-git.yml is older than the >=$ver in requirements.yml"; fail=1
+    elif [ "$kind" = exact ] && [ "$rel" != "$ver" ]; then
+      echo "FAIL: $name is $ver in requirements.yml and $rel in requirements-git.yml"; fail=1
+    elif [ "$(printf '%s\n%s\n' "$ver" "$rel" | sort -V | head -1)" != "$ver" ]; then
+      echo "FAIL: $name $rel in requirements-git.yml is older than the >=$ver in requirements.yml"; fail=1
     else
-      echo "ok   $name $pin"
+      echo "ok   $name $rel"
     fi
   done <<<"$want"
 fi
+
+step "requirements-git.yml: each commit is the one its release tag names"
+# A tag can be moved to other code; the commit in the file cannot. Each
+# repository is asked what its tag names today. A different answer means the tag
+# was moved, or the commit or the release in the file is wrong: look before you
+# raise anything.
+while read -r url name commit rel; do
+  [ -n "$url" ] || continue
+  if ! [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$rel" =~ ^[0-9.]+$ ]]; then
+    echo "FAIL: $name: no full commit with its release beside it"; fail=1
+  elif ! tags=$(git ls-remote "$url" "refs/tags/$rel" "refs/tags/$rel^{}" 2>"$tmp/ls.err"); then
+    head -2 "$tmp/ls.err"; echo "FAIL: $name: could not ask $url for its tags"; fail=1
+  else
+    # An annotated tag is an object of its own; the line ending in ^{} is the commit it names.
+    at=$(echo "$tags" | awk '$2 ~ /\^\{\}$/ {print $1}')
+    [ -n "$at" ] || at=$(echo "$tags" | awk 'NR==1 {print $1}')
+    if [ -z "$at" ]; then
+      echo "FAIL: $name: the repository has no tag $rel"; fail=1
+    elif [ "$at" != "$commit" ]; then
+      echo "FAIL: $name: tag $rel names $at, requirements-git.yml names $commit"; fail=1
+    else
+      echo "ok   $name $rel is ${commit:0:12}"
+    fi
+  fi
+done <<<"$pins"
 
 step "no collection is missing something it depends on"
 # Galaxy brings dependencies along; --no-deps does not. Each installed
@@ -194,10 +234,10 @@ done
 
 step "ansible-lint"
 # Left to itself, ansible-lint installs requirements.yml once more, into its own
-# cache (ansible/.ansible/), and only from Galaxy. On a machine where it has not
-# run before, that fails while Galaxy is down. Then the GitHub list is installed
-# (unless the first step did so already) and ansible-lint runs with --offline:
-# it downloads nothing and lints against what is installed.
+# cache (ansible/.ansible/), and only from Galaxy. After an install from GitHub
+# it runs with --offline: it downloads nothing and lints against what is
+# installed. With FROM_GALAXY=1 it runs plain first, and the GitHub list is
+# installed only if that fails because Galaxy does not answer.
 lint_ok=0
 if ! command -v ansible-lint >/dev/null; then
   echo "ansible-lint not installed (pipx install ansible-lint)" >"$tmp/lint.log"
@@ -207,6 +247,7 @@ else
       lint_ok=1
     elif grep -q 'while running: ansible-galaxy' "$tmp/lint.log" && ! galaxy_up; then
       grep -m1 'while running: ansible-galaxy' "$tmp/lint.log" | cut -c1-120
+      echo "(galaxy.ansible.com is not answering: installing from GitHub instead, requirements-git.yml)"
       install_from_git
     fi
   fi
