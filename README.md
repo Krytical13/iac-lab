@@ -60,7 +60,7 @@ The database password is in `group_vars/linux/vault_app.yml`. It is a lab value 
 
 The VMs get their addresses from DHCP, and every rule between the tiers is built from those addresses. After the lab has been switched off for a while the addresses can be different. `terraform apply` (twice) writes the new ones into the inventory, and one run of `playbooks/stack.yml` then puts them into `nginx.conf`, `pg_hba.conf` and the firewalls and takes the old ones out. Until that run the site answers 504.
 
-`tests/app-lab.sh` checks all of this against the running lab, in the guide's order (16 checks). `tests/app-lab.sh --stack-first` is for a lab rebuilt from its images: it runs `stack.yml` before anything else. `tests/tf-test-app.sh` runs the app servers' Terraform tests with every provider mocked.
+`tests/app-lab.sh` checks all of this against the running lab, in the guide's order (16 checks). `tests/app-lab.sh --stack-first` is for a lab rebuilt from its images: it runs `stack.yml` before anything else. `tests/tf-test-app.sh` runs the app servers' Terraform tests with every provider mocked. `tests/app-lab-page.sh` checks, without a lab, how `app-lab.sh` reads the app's page: a visit count that is not a number stops the test.
 
 ## Vault
 

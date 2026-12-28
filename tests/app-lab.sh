@@ -91,6 +91,9 @@ ten_visits() { # ten requests through the web server: all 200, every app server 
     [ "$code" = 200 ] || die "request $i to https://$web/ answered '$code': $body"
     server=$(echo "$body" | sed -n 's/^server: //p'); count=$(echo "$body" | sed -n 's/^visits: //p')
     [ -n "$server" ] && [ -n "$count" ] || die "request $i: the page has no 'server:' or no 'visits:' line: $body"
+    # The count comes from a web page, and bash does arithmetic on the CONTENT of a
+    # variable: anything but digits stops here, before it is added to.
+    case "$count" in *[!0-9]*) die "request $i: the 'visits:' line is not a number: $count" ;; esac
     [ -z "$last" ] || [ "$count" -eq $((last + 1)) ] || die "request $i: the count went from $last to $count (expected $((last + 1)))"
     last=$count; seen="$seen $server"
   done
