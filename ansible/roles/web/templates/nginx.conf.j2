@@ -24,6 +24,11 @@ http {
     # inventory. nginx hands requests to them in turn. max_fails=0: nginx never
     # takes a server out of the rotation by itself; a request a server cannot
     # take is passed to the next one instead (proxy_next_upstream below).
+    # Why: by default nginx stops asking a server for ten seconds after one
+    # failure. With the database down that is every server at once, and visitors
+    # get nginx's own 502 until the ten seconds are over, database back or not.
+    # The price: a server that is switched off is still tried every time, and
+    # each try waits out proxy_connect_timeout before the next server answers.
     upstream visits {
 {% for host in groups[web_backend_group] %}
         server {{ hostvars[host].ansible_host }}:{{ web_backend_port }} max_fails=0;    # {{ host }}
@@ -55,6 +60,8 @@ http {
             proxy_connect_timeout 2s;
             # A server that refuses the connection, times out or answers with one of
             # these errors does not get to answer: the request goes to the next one.
+            # nginx repeats only requests that are safe to repeat (GET, as here). A
+            # POST that a server has already received is not sent to a second one.
             proxy_next_upstream error timeout http_500 http_502 http_503;
         }
 {% else %}

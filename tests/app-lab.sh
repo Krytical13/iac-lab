@@ -8,7 +8,8 @@
 #   1. playbooks/web.yml twice; the second recap shows changed=0 failed=0
 #   2. https answers 200 with a page that names the server; http answers 301 to https
 #   3. the certificate is for lab.example and signed by itself; curl accepts the site
-#      once it is told to trust that one certificate
+#      once it is told to trust that one certificate; a certificate that is about to
+#      expire is replaced by the next run, and the run after that changes nothing
 #   4. a web.yml run with a setting nginx rejects fails, and the site still answers
 #   5. playbooks/db.yml twice; the second recap shows changed=0 failed=0
 #   6. pg_hba.conf holds one scram-sha-256 line for the visits database per app server and
@@ -17,14 +18,16 @@
 #   7. the nightly dump timer is enabled; running the dump once leaves a new file
 #   8. playbooks/db-restore-drill.yml restores a dump into a scratch database, the row
 #      counts agree, and the scratch database is gone afterwards
-#   9. playbooks/stack.yml twice; the second recap shows changed=0 failed=0 on every host
+#   9. playbooks/stack.yml twice; the second recap shows changed=0 failed=0 on every host;
+#      the file with the database password is root's alone and the app's account cannot read it
 #  10. ten requests through the web server: all 200, both app servers answer, the count
 #      rises by one each time; the restore drill then restores those rows
 #  11. with the database stopped the page says so in plain words and /healthz is not 200;
 #      started again, /healthz is 200 within 30 s
 #  12. an app server's address changed in a COPY of the inventory: stack.yml --check --diff
-#      shows the new address replacing the old one in nginx.conf and in pg_hba.conf, and
-#      nothing on a server has changed
+#      shows the new address replacing the old one in nginx.conf and in pg_hba.conf; with the
+#      app servers out of that copy, web.yml --check --diff goes back to the static page and
+#      db.yml closes the port and the pg_hba.conf lines; nothing on a server has changed
 #  13. a firewall rule for an address that is no longer in the list is removed by the next
 #      real run, and the wanted rules stay
 #  14. playbooks/release.yml -e app_release=2 with scripts/ask.sh asking the whole time:
@@ -124,6 +127,21 @@ subject=$(openssl x509 -in "$tmp/site.crt" -noout -subject -nameopt RFC2253); is
 code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' --cacert "$tmp/site.crt" --resolve "lab.example:443:$web_ip" https://lab.example/)
 [ "$code" = 200 ] || die "curl did not accept the site with its own certificate as the trusted one (answer '$code')"
 ok "certificate: CN=lab.example, self-signed, and curl accepts https://lab.example once told to trust it"
+# The role must renew a certificate before it runs out. Let the role itself make one
+# that lasts two days (so it is the role's own kind of certificate, only short), then
+# run the role as usual: it has to replace it, and the run after that has to change nothing.
+days_left() { # is the certificate the site presents still valid in $1 days?
+  openssl s_client -connect "$web_ip:443" -servername lab.example </dev/null 2>/dev/null | openssl x509 -noout -checkend $(( $1 * 86400 )) >/dev/null
+}
+sshq "$web" sudo rm -f /etc/nginx/tls/lab.example.crt || die "could not remove the certificate on $web"
+play "$tmp/cert-short.log" playbooks/web.yml -e web_cert_days=2 -e web_cert_renew_days=1 || { tail -25 "$tmp/cert-short.log"; die "web.yml with a two-day certificate"; }
+if days_left 3; then die "the two-day certificate was not made: the one on $web is still valid in three days"; fi
+play "$tmp/cert-renew.log" playbooks/web.yml || { tail -25 "$tmp/cert-renew.log"; die "web.yml on a certificate that is about to expire"; }
+days_left 700 || die "the certificate on $web expires within two days and the role did not replace it"
+play "$tmp/cert-again.log" playbooks/web.yml || { tail -25 "$tmp/cert-again.log"; die "web.yml after the certificate was renewed"; }
+recap_ok "$tmp/cert-again.log" 1 >/dev/null || die "the run after the renewal changed something again"
+site_ok || die "the site after the certificate was renewed"
+ok "a certificate about to expire is replaced by the next run; the run after that changes nothing"
 
 # 4. a setting nginx rejects must not take the site down
 if play "$tmp/web-bad.log" playbooks/web.yml -e web_worker_connections=many; then die "web.yml with worker_connections=many did not fail"; fi
@@ -171,6 +189,13 @@ ok "restore drill: $(grep -o 'The restored copy holds[^"]*' "$tmp/drill.log" | h
 stack_hosts=$(( 2 + $(echo "$apps" | wc -w) ))
 twice stack playbooks/stack.yml "$stack_hosts"
 
+for h in $apps; do
+  perms=$(sshq "$h" "sudo stat -c '%U:%G %a' /etc/visits/visits.env")
+  [ "$perms" = "root:root 600" ] || die "/etc/visits/visits.env on $h is '$perms' (expected root:root 600): it holds the database password"
+  if sshq "$h" sudo -u visits cat /etc/visits/visits.env >/dev/null 2>&1; then die "the app's own account can read /etc/visits/visits.env on $h"; fi
+done
+ok "the file with the database password is root's alone; the app's account cannot read it"
+
 # 10. through the web server to both app servers and one database
 ten_visits
 ok "ten requests: all 200, every app server answered, the count rose by one each time (now $last)"
@@ -206,6 +231,19 @@ grep -Eq "^-[[:space:]]*server $(echo "$old_ip" | sed 's/\./\\./g'):8000" "$tmp/
 grep -Eq "^\+host[[:space:]]+visits[[:space:]]+visits[[:space:]]+$new_ip/32" "$tmp/moved.log" || die "the dry run does not add $new_ip to pg_hba.conf"
 grep -Eq "^-host[[:space:]]+visits[[:space:]]+visits[[:space:]]+$(echo "$old_ip" | sed 's/\./\\./g')/32" "$tmp/moved.log" || die "the dry run does not remove the old address from pg_hba.conf"
 ok "address changed in a copy of the inventory: the dry run replaces it in nginx.conf and in pg_hba.conf"
+# The app servers leave the inventory altogether, which is what deleting app-servers.tf and
+# applying does: web.yml goes back to the static page, db.yml closes the port and the lines.
+rm "$tmp/inv/app-hosts.yml"
+play "$tmp/gone.log" playbooks/web.yml playbooks/db.yml -i "$tmp/inv" --check --diff || { tail -25 "$tmp/gone.log"; die "web.yml and db.yml --check --diff with no app servers in the inventory"; }
+grep -Eq "^-[[:space:]]*proxy_pass " "$tmp/gone.log" || die "with no app servers, the dry run of web.yml leaves proxy_pass in nginx.conf"
+grep -Eq "^\+[[:space:]]*root /var/www/lab;" "$tmp/gone.log" || die "with no app servers, the dry run of web.yml does not go back to the static page"
+for h in $apps; do
+  gone_ip=$(ip_of "$h" | sed 's/\./\\./g')
+  grep -Eq "^-host[[:space:]]+visits[[:space:]]+visits[[:space:]]+$gone_ip/32" "$tmp/gone.log" || die "with no app servers, the dry run of db.yml keeps the pg_hba.conf line of $h"
+  grep -Eq "^changed: .*source address=\"$gone_ip\" port port=\"5432\"" "$tmp/gone.log" || die "with no app servers, the dry run of db.yml keeps port 5432 open to $h"
+done
+if grep -Eq "^\+host[[:space:]]+visits" "$tmp/gone.log"; then die "with no app servers, the dry run of db.yml still writes a pg_hba.conf line"; fi
+ok "app servers out of a copy of the inventory: the dry run puts the static page back and closes the database to them"
 if sshq "$web" "grep -q '$new_ip' /etc/nginx/nginx.conf" || sshq "$db" "sudo grep -q '$new_ip' /var/lib/pgsql/data/pg_hba.conf"; then die "the dry run changed a file on a server"; fi
 ask /
 [ "$code" = 200 ] || die "the site answers '$code' after the dry run"

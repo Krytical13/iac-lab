@@ -6,9 +6,14 @@
 # reserved for documentation, so this can never be someone's real site.
 web_server_name: lab.example
 
-# How long the self-signed certificate is valid. 825 days is the longest a
-# browser accepts from an authority; a self-signed one could say anything.
+# How long the self-signed certificate is valid. A self-signed one could say
+# anything; 825 days is the longest Apple's systems accept for a TLS certificate
+# of any origin. (Certificates from public authorities last far less: 200 days
+# at most since March 2026, and 47 from March 2029.)
 web_cert_days: 825
+# The role makes a new certificate when the one on the server has fewer than
+# this many days left. Must be smaller than web_cert_days.
+web_cert_renew_days: 30
 
 # Where requests go. Empty: nginx serves one static page from web_root.
 # A group name: nginx passes every request to the servers of that group.

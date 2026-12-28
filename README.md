@@ -56,6 +56,8 @@ Which release runs is the line `app_release` in `group_vars/app_servers.yml`. `s
 
 The database password is in `group_vars/linux/vault_app.yml`. It is a lab value encrypted with the same public lab password as the rest, so it shows the mechanism and protects nothing: replace it before you use these roles anywhere else. Access to the database and to the app's port is limited by address, in `pg_hba.conf` and in each server's firewall, and the roles remove a rule again when its address leaves the inventory.
 
+The VMs get their addresses from DHCP, and every rule between the tiers is built from those addresses. After the lab has been switched off for a while the addresses can be different. `terraform apply` (twice) writes the new ones into the inventory, and one run of `playbooks/stack.yml` then puts them into `nginx.conf`, `pg_hba.conf` and the firewalls and takes the old ones out. Until that run the site answers 504.
+
 `tests/app-lab.sh` checks all of this against the running lab, in the guide's order (16 checks). `tests/app-lab.sh --stack-first` is for a lab rebuilt from its images: it runs `stack.yml` before anything else. `tests/tf-test-app.sh` runs the app servers' Terraform tests with every provider mocked.
 
 ## Vault

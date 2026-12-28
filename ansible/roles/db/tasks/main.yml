@@ -44,8 +44,8 @@
     state: started
 
 # Handlers normally wait for the end of the play. The next task stores a
-# password, and how it is hashed depends on a setting that only a restart
-# applies, so the restart has to happen HERE.
+# password, and how it is hashed depends on a setting that must be in effect
+# first, so the waiting restart has to happen HERE.
 - name: Restart now if a setting changed
   ansible.builtin.meta: flush_handlers
 

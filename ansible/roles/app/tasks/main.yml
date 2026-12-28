@@ -26,7 +26,9 @@
     quiet: true
 
 # All three come from Ubuntu's own packages: no pip, no virtual environment,
-# and security updates arrive with the rest of the system's.
+# and apt updates them with the rest of the system. Flask and the PostgreSQL
+# driver are in Ubuntu's "main" section, which Canonical patches. gunicorn is in
+# "universe", where security fixes are best effort unless the server has Ubuntu Pro.
 - name: Install what the app runs on
   ansible.builtin.apt:
     name:
@@ -59,8 +61,11 @@
   loop:
     - { path: /opt/visits, group: root, mode: "0755" }
     - { path: /opt/visits/releases, group: root, mode: "0755" }
-    - { path: /etc/visits, group: "{{ app_user }}", mode: "0750" }
+    - { path: /etc/visits, group: root, mode: "0755" }
 
+# Readable by root alone. systemd reads the file itself, as root, and hands the
+# values to the app as environment variables, so the app's account never needs
+# to open it.
 # no_log: this file holds the password, and without it a run with --diff would
 # print the file's content, password included.
 - name: Write the settings the app reads
@@ -68,8 +73,8 @@
     src: visits.env.j2
     dest: /etc/visits/visits.env
     owner: root
-    group: "{{ app_user }}"
-    mode: "0640"
+    group: root
+    mode: "0600"
   no_log: true
   register: app_env_file
 

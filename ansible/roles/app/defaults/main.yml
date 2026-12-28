@@ -16,7 +16,7 @@ app_client_addresses: "{{ groups['web_servers'] | default([]) | map('extract', h
 
 # Where the database is and how to log in. A role cannot see another role's
 # defaults, so these repeat what the db role creates (db_name, db_user); the
-# password is the same encrypted value in group_vars/linux/vault.yml.
+# password is the same encrypted value in group_vars/linux/vault_app.yml.
 # The address is the inventory's address of the first database server: the
 # database server is not part of the app servers' play, so there are no
 # gathered facts about it to read an address from.

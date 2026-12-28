@@ -6,7 +6,7 @@
 db_name: visits
 db_user: visits
 # The password is never written here: it comes from the encrypted value in
-# inventories/hyperv-lab/group_vars/linux/vault.yml.
+# inventories/hyperv-lab/group_vars/linux/vault_app.yml.
 db_password: "{{ vault_visits_db_password }}"
 
 # The group whose servers may log in. Each one gets its own line in pg_hba.conf.
@@ -18,11 +18,15 @@ db_client_addresses: "{{ groups[db_client_group] | default([]) | map('extract', 
 # PostgreSQL's port. group_vars/db_servers.yml opens it in the firewall.
 db_port: 5432
 
-# Settings written to postgresql.conf. Both need a restart to take effect.
+# Settings written to postgresql.conf.
 #   listen_addresses     PostgreSQL listens on localhost only until told otherwise.
+#                        Changing it needs a restart.
 #   password_encryption  how a NEW password is hashed when it is stored. PostgreSQL 13
 #                        still defaults to md5; pg_hba.conf below asks for
 #                        scram-sha-256, and a password stored as md5 cannot answer that.
+#                        A reload would be enough for this one, but it has to be in
+#                        effect before the login gets its password.
+# The role has one handler for both: a restart, run in the middle of the play.
 db_settings:
   listen_addresses: "*"
   password_encryption: scram-sha-256

@@ -41,7 +41,8 @@
       when: app_link is changed or app_restart
 
     # /healthz reads what the page reads. The app needs a moment to start, so
-    # ask up to ten times, two seconds apart, before calling it a failure.
+    # ask again up to ten times, two seconds apart, before calling it a failure
+    # (retries counts the tries after the first: eleven in all, over 20 seconds).
     - name: Ask the app whether it is well
       ansible.builtin.uri:
         url: "http://127.0.0.1:{{ app_port }}/healthz"

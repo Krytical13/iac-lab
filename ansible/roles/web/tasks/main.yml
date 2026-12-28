@@ -20,6 +20,14 @@
       (app-servers.tf writes app-hosts.yml): see ansible-inventory --graph.
     quiet: true
 
+- name: Stop early if a new certificate would be due for renewal at once
+  ansible.builtin.assert:
+    that: (web_cert_days | int) > (web_cert_renew_days | int)
+    fail_msg: >-
+      web_cert_days is {{ web_cert_days }} and web_cert_renew_days is {{ web_cert_renew_days }}:
+      a certificate that lasts {{ web_cert_days }} days would be replaced on every run.
+    quiet: true
+
 - name: Install nginx and what the certificate modules need
   ansible.builtin.apt:
     name:
@@ -60,9 +68,24 @@
   register: web_csr
   changed_when: false
 
+# The certificate module below never replaces a certificate because of its age:
+# it compares the name and the key and ignores the dates, so an expired
+# certificate would stay where it is. This task asks the one question it does
+# not: is the certificate on the server still valid web_cert_renew_days from
+# now? On the first run there is no certificate to ask about; the task fails,
+# and failed_when: false lets the play go on to make one.
+- name: Look at the certificate that is there
+  community.crypto.x509_certificate_info:
+    path: "{{ web_tls_dir }}/{{ web_server_name }}.crt"
+    valid_at:
+      renew_by: "+{{ web_cert_renew_days }}d"
+  register: web_cert_now
+  failed_when: false
+
 # selfsigned: the certificate is signed with its own key, so nothing vouches for
 # it but itself. Fine for a lab; a browser will warn, and curl needs -k or
-# --cacert. A second run keeps the certificate until it has expired.
+# --cacert. A second run keeps the certificate. force makes a new one when the
+# task above found fewer than web_cert_renew_days left.
 - name: Create the self-signed certificate
   community.crypto.x509_certificate:
     path: "{{ web_tls_dir }}/{{ web_server_name }}.crt"
@@ -70,6 +93,7 @@
     csr_content: "{{ web_csr.csr }}"
     provider: selfsigned
     selfsigned_not_after: "+{{ web_cert_days }}d"
+    force: "{{ web_cert_now.valid_at is defined and not web_cert_now.valid_at.renew_by }}"
     owner: root
     group: root
     mode: "0644"
