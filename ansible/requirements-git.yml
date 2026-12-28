@@ -1,0 +1,48 @@
+---
+# ansible/requirements-git.yml — the same role and collections as
+# requirements.yml, taken from their GitHub repositories instead of Ansible
+# Galaxy. For the day galaxy.ansible.com is down:
+#
+#   ansible-galaxy install -r requirements-git.yml --no-deps
+#
+# Use requirements.yml whenever Galaxy answers: it downloads one small archive
+# per collection, while this file clones each whole repository (it needs git
+# and takes longer).
+#
+# A Git source has no version ranges: each entry names one tag. These are the
+# tags the project's checks last passed with. When you raise one, read that
+# collection's galaxy.yml for "dependencies" — --no-deps means nothing arrives
+# that is not listed here, and tests/ansible-static.sh says so if something is
+# missing.
+collections:
+  - name: https://github.com/ansible-collections/ansible.posix.git
+    type: git
+    version: "2.2.2"
+  - name: https://github.com/ansible-collections/community.general.git
+    type: git
+    version: "14.1.0"
+  - name: https://github.com/ansible-collections/community.crypto.git
+    type: git
+    version: "3.7.0"
+  - name: https://github.com/ansible-collections/community.postgresql.git
+    type: git
+    version: "5.1.5"
+  - name: https://github.com/ansible-collections/community.hashi_vault.git
+    type: git
+    version: "7.1.0"
+  - name: https://github.com/ansible-collections/ansible.windows.git
+    type: git
+    version: "3.10.0"
+  # Not in requirements.yml: community.general depends on this one, and Galaxy
+  # brings it along unasked.
+  - name: https://github.com/ansible-collections/community.library_inventory_filtering.git
+    type: git
+    version: "1.1.5"
+
+# The role that Galaxy serves as geerlingguy.docker lives in this repository.
+# "name" keeps the directory name the playbooks expect (galaxy_roles/geerlingguy.docker).
+roles:
+  - name: geerlingguy.docker
+    src: https://github.com/geerlingguy/ansible-role-docker.git
+    scm: git
+    version: "8.0.0"

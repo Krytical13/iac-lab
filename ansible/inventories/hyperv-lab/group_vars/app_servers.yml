@@ -1,0 +1,19 @@
+---
+# inventories/hyperv-lab/group_vars/app_servers.yml — settings for the app
+# servers. The group itself is not in groups.yml: Terraform writes it into
+# app-hosts.yml from the names in var.app_servers (app-servers.tf). Until that
+# file exists this group is empty and these settings apply to nothing.
+
+# The release that should run. Releasing is changing this line and running
+# playbooks/release.yml; the releases are the directories in roles/app/files/releases/.
+app_release: "1"
+
+# Port 8000 is the app's. Only the web server may reach it: visitors come in
+# through nginx, never straight to an app server. Built from the web_servers
+# group the same way group_vars/db_servers.yml builds its list.
+extra_firewall_rules: >-
+  {{ groups['web_servers'] | default([])
+     | map('extract', hostvars, 'ansible_host')
+     | map('community.general.dict_kv', 'src')
+     | map('combine', {'port': '8000', 'proto': 'tcp', 'comment': 'visits app, web server only'})
+     | list }}

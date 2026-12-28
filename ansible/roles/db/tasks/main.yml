@@ -1,0 +1,149 @@
+---
+# roles/db/tasks/main.yml — PostgreSQL on one server. In order: packages, the
+# cluster, its settings, the service, the login, the database, the table, who
+# may connect, and the nightly dump.
+# Tasks that talk to PostgreSQL run as the postgres system user: on a fresh
+# install that is the only account PostgreSQL lets in, and only over the local socket.
+- name: Stop early on a family this role was not written for
+  ansible.builtin.assert:
+    that: ansible_facts['os_family'] == 'RedHat'
+    fail_msg: >-
+      The db role is written for the RedHat family (it uses Rocky's package
+      names and paths). {{ inventory_hostname }} is {{ ansible_facts['os_family'] }}.
+    quiet: true
+
+- name: Install PostgreSQL and what the database modules need
+  ansible.builtin.dnf:
+    name:
+      - postgresql-server
+      - python3-psycopg2          # the community.postgresql modules run on the server and import it
+    state: present
+
+# The package installs the programs but no database cluster. creates: makes the
+# command idempotent: once that file exists, the task is skipped.
+- name: Create the database cluster
+  ansible.builtin.command: postgresql-setup --initdb
+  args:
+    creates: "{{ db_data_dir }}/PG_VERSION"
+
+# postgresql.conf ships with every setting present but commented out. The
+# pattern matches the line with or without the comment sign, so the first run
+# replaces the commented line and a second run finds nothing to change.
+- name: Set what must differ from PostgreSQL's defaults
+  ansible.builtin.lineinfile:
+    path: "{{ db_data_dir }}/postgresql.conf"
+    regexp: '^#?\s*{{ item.key }}\s*='
+    line: "{{ item.key }} = '{{ item.value }}'"
+  loop: "{{ db_settings | dict2items }}"
+  notify: Restart postgresql
+
+- name: Enable and start PostgreSQL
+  ansible.builtin.service:
+    name: postgresql
+    enabled: true
+    state: started
+
+# Handlers normally wait for the end of the play. The next task stores a
+# password, and how it is hashed depends on a setting that must be in effect
+# first, so the waiting restart has to happen HERE.
+- name: Restart now if a setting changed
+  ansible.builtin.meta: flush_handlers
+
+# no_log keeps the password out of the output and out of any log of it, even at -vvv.
+- name: Create the login the app uses
+  community.postgresql.postgresql_user:
+    name: "{{ db_user }}"
+    password: "{{ db_password }}"
+  become: true
+  become_user: postgres
+  no_log: true
+
+- name: Create the database, owned by that login
+  community.postgresql.postgresql_db:
+    name: "{{ db_name }}"
+    owner: "{{ db_user }}"
+  become: true
+  become_user: postgres
+
+- name: Create the table the app writes to
+  community.postgresql.postgresql_table:
+    login_db: "{{ db_name }}"
+    name: visits
+    owner: "{{ db_user }}"
+    columns:
+      - id bigserial primary key
+      - at timestamptz not null default now()
+      - server text not null
+  become: true
+  become_user: postgres
+
+# pg_hba.conf decides who may connect: which login, to which database, from
+# which address, proving itself how. One line per server of the group, each for
+# one address (/32), this one database and this one login. The address comes
+# from the inventory, because the app servers are not part of this play.
+#
+# blockinfile owns the lines between its two marker comments and nothing else in
+# the file. The block is rewritten from the group on every run, so a server
+# that left the group, or got a new address, loses its old line.
+- name: Let each app server log in to this one database with its password
+  ansible.builtin.blockinfile:
+    path: "{{ db_data_dir }}/pg_hba.conf"
+    marker: "# {mark} app servers (written by the db role from the {{ db_client_group }} group)"
+    block: |
+      {% for address in db_client_addresses %}
+      host    {{ db_name }}    {{ db_user }}    {{ address }}/32    scram-sha-256
+      {% endfor %}
+    owner: postgres
+    group: postgres
+    mode: "0600"
+  notify: Reload postgresql
+
+# The firewall rules for the database port come from group_vars/db_servers.yml,
+# one per app server, and the base role's firewall tasks only ever ADD rules. A
+# server that left the group, or got a new address, would keep its old rule for
+# good. These two tasks take such rules back: read what the firewall has, then
+# remove every rule for this port whose source is not an app server today.
+- name: Read the firewall's rules
+  ansible.posix.firewalld_info:
+    active_zones: true
+  register: db_firewall
+
+- name: Close the database port to addresses that are no longer app servers
+  ansible.posix.firewalld:
+    rich_rule: "{{ item }}"
+    permanent: true
+    immediate: true
+    state: disabled
+  loop: >-
+    {{ db_firewall.firewalld_info.zones[db_firewall.firewalld_info.default_zone].rich_rules
+       | select('search', 'port="' ~ db_port ~ '"')
+       | reject('search', 'source address="(' ~ (db_client_addresses | map('regex_escape') | join('|')) ~ ')"')
+       | list }}
+
+- name: Create the directory for the nightly dumps
+  ansible.builtin.file:
+    path: "{{ db_dump_dir }}"
+    state: directory
+    owner: postgres
+    group: postgres
+    mode: "0750"
+
+# A systemd timer instead of cron: nothing more to install on either family, a
+# missed run is caught up after a reboot, and the job's output is in the journal.
+- name: Install the dump job and its timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - visits-dump.service
+    - visits-dump.timer
+
+- name: Enable the timer
+  ansible.builtin.systemd:
+    name: visits-dump.timer
+    enabled: true
+    state: started
+    daemon_reload: true

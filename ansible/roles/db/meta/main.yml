@@ -1,0 +1,13 @@
+---
+# roles/db/meta/main.yml — role metadata (what ansible-galaxy and ansible-lint read).
+galaxy_info:
+  role_name: db
+  author: iac-lab
+  description: PostgreSQL with one database, one login, access for a group of servers, and a nightly dump
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: EL
+      versions: ["9"]
+
+dependencies: []

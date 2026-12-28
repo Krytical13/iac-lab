@@ -1,6 +1,6 @@
 # iac-lab
 
-A self-paced Infrastructure as Code lab: Terraform builds Linux VMs on a Hyper-V host, Ansible configures them, and HashiCorp Vault issues their secrets. This repo holds the runnable code; the guides that walk you through it live at <https://k13.io/lab/>. Start by forking this repo and cloning your fork onto a Linux control node, then follow the Terraform guide from its first module. It was written by a sysadmin learning these tools in a homelab, so treat it as a learning lab, not a production reference.
+A self-paced Infrastructure as Code lab: Terraform builds Linux VMs on a Hyper-V host, Ansible configures them, HashiCorp Vault issues their secrets, and a small web application runs on them behind a web server and in front of a database. This repo holds the runnable code; the guides that walk you through it live at <https://k13.io/lab/>. Start by forking this repo and cloning your fork onto a Linux control node, then follow the Terraform guide from its first module. It was written by a sysadmin learning these tools in a homelab, so treat it as a learning lab, not a production reference.
 
 ## Layout
 
@@ -13,11 +13,12 @@ A self-paced Infrastructure as Code lab: Terraform builds Linux VMs on a Hyper-V
 | `ansible/` | Roles, playbooks, inventories and examples for the Ansible guide (and the `vault_server` role) |
 | `vault/` | Policies, SSH role definitions, Vault Agent config and helper scripts for the Vault guide |
 | `terraform/environments/hyperv/tests/` | Unit tests for the module and the environment (`terraform test`, every provider mocked) |
+| `terraform/environments/hyperv/app-servers.tf.example` | The App guide's servers: one module block with `for_each`, one VM for each name. Copy it to `app-servers.tf` to switch it on. Its inventory template is `app-hosts.yml.tftpl` and its unit tests are in `tests-app/` |
 | `terraform/environments/azure/` | Root module for an Azure subscription: one lab resource group with cost guardrails (two policy assignments and a budget), its own unit tests in `tests/`, and no-create probes in `probes/` |
 | `terraform/environments/azure-network/` | A second root module with its own state, inside that resource group: one virtual network, two private subnets and a network security group, with unit tests in `tests/` and no-create probes in `probes/` |
 | `terraform/environments/azure-identity/` | A third root module with its own state, inside the same resource group: one managed identity for a pipeline, the Reader role on the resource group, and a federated credential that trusts one GitHub repository in one environment, with unit tests in `tests/` and a no-create probe in `probes/`. The repository is named the way GitHub starts the subject of its tokens (`github_subject_prefix`); the example file has the command that prints it |
 | `terraform/environments/azure-network/pipeline/` | Import blocks for the `azure-plan` workflow, kept outside the root module so the unit tests still run. `tests/tf-imports.sh` checks them |
-| `.github/workflows/` | `validate.yml` checks the code on every push and pull request. `azure-plan.yml` signs in to Azure as the managed identity and plans the network layer; it starts only by hand and never applies |
+| `.github/workflows/` | `validate.yml` checks the code on every push and pull request. `stack.yml` does the same for what the App guide adds. `azure-plan.yml` signs in to Azure as the managed identity and plans the network layer; it starts only by hand and never applies |
 | `terraform/examples/vault-secrets/` | A small root module showing a Vault data source next to an ephemeral resource |
 | `tests/` | Small shell and PowerShell checks the lab was verified with |
 
@@ -31,11 +32,35 @@ A self-paced Infrastructure as Code lab: Terraform builds Linux VMs on a Hyper-V
 
 `.github/workflows/azure-plan.yml` runs only when you start it (Actions > azure-plan > Run workflow, or `gh workflow run azure-plan.yml`). It signs in with a token from GitHub as the identity of `azure-identity`, lists the lab resource group, checks that a change is refused, and plans `azure-network` from an empty state with the import blocks in `pipeline/`. A clean run ends with `Plan: 8 to import, 0 to add, 0 to change, 0 to destroy.` It needs the three Azure layers applied, an environment named `azure-lab` in your fork with yourself as required reviewer, and three secrets in that environment; the comment at the top of the workflow file lists them. The log of a public repository is public, so the job prints names and a summary and keeps IDs and error texts on the runner.
 
-Both workflows name every action by commit, with its version in a comment, because a tag such as `v4` can be moved to other code and a commit cannot. `tests/actions-pinned.sh` fails when one of them goes back to a tag. To update an action, read its release notes and put in the commit its new version tag points at.
+Every workflow names every action by commit, with its version in a comment, because a tag such as `v4` can be moved to other code and a commit cannot. `tests/actions-pinned.sh` fails when one of them goes back to a tag. To update an action, read its release notes and put in the commit its new version tag points at.
 
 ## Ansible
 
-Run every Ansible command from `ansible/`, where `ansible.cfg` lives. Install what the roles need once (`ansible-galaxy install -r requirements.yml`), create `.vault_pass` (the lab password is `labpassword`; the file is gitignored), then `ansible-playbook playbooks/base.yml` configures the VMs Terraform built. `tests/ansible-static.sh` is the lint and syntax gate the CI workflow runs.
+Run every Ansible command from `ansible/`, where `ansible.cfg` lives. Install what the roles need once (`ansible-galaxy install -r requirements.yml`; when galaxy.ansible.com is down, `ansible-galaxy install -r requirements-git.yml --no-deps` gets the same role and collections from GitHub), create `.vault_pass` (the lab password is `labpassword`; the file is gitignored), then `ansible-playbook playbooks/base.yml` configures the VMs Terraform built. `tests/ansible-static.sh` is the lint and syntax gate the CI workflow runs. It takes the GitHub route by itself when Galaxy does not answer.
+
+## The app stack
+
+The App guide puts one small application on the lab in three tiers: nginx with HTTPS on `ubuntu-lab-01`, two app servers behind it, and PostgreSQL on `rocky-lab-01`. None of it is switched on until you ask for it, so the lab stays three VMs for the earlier guides.
+
+To switch it on: copy `terraform/environments/hyperv/app-servers.tf.example` to `app-servers.tf`, make and push a seed for each app server (`scripts/make-seed.sh`, `scripts/push-images.sh`), and run `terraform apply` twice. Terraform builds `app-lab-01` and `app-lab-02` and writes them into a second inventory file, `app-hosts.yml`, as the group `app_servers`. Then add the groups `web_servers` and `db_servers` to the inventory, from `ansible/`: `cat inventories/hyperv-lab/groups-app.yml.example >> inventories/hyperv-lab/groups.yml`.
+
+| Playbook | What it does |
+|----------|--------------|
+| `playbooks/web.yml` | The web server on its own: nginx, a certificate it signs itself, one static page, port 80 redirecting to 443 |
+| `playbooks/db.yml` | The database server on its own: PostgreSQL, one database and login, access for the app servers only, a nightly dump |
+| `playbooks/db-restore-drill.yml` | Restores the newest dump into a scratch database, compares the row counts and drops it again |
+| `playbooks/stack.yml` | All three tiers in order: database, app servers, then the web server passing requests to the app servers |
+| `playbooks/release.yml` | Puts a release of the app on the app servers one at a time, checks each one, and puts the old release back on a server that fails the check |
+
+Which release runs is the line `app_release` in `group_vars/app_servers.yml`. `scripts/ask.sh <url> <seconds>` asks the site again and again and counts the answers by status and by server, which is how you see that a release drops no visitor. Stop it early with Ctrl-C, or with `kill $!` when it runs in the background: the request that was cut off is not counted. `tests/ask.sh` checks the script against a stand-in site on `127.0.0.1`.
+
+To switch it off again: delete `app-servers.tf` and run `terraform apply` (not `terraform destroy`, which would plan to remove the whole lab). The plan shows the two servers, their disks and the second inventory file "to destroy" and nothing else. Then `playbooks/web.yml` puts the web server's own page back and `playbooks/db.yml` closes the database to the two addresses. nginx and PostgreSQL stay installed, and the data stays in the database.
+
+The database password is in `group_vars/linux/vault_app.yml`. It is a lab value encrypted with the same public lab password as the rest, so it shows the mechanism and protects nothing: replace it before you use these roles anywhere else. Access to the database and to the app's port is limited by address, in `pg_hba.conf` and in each server's firewall, and the roles remove a rule again when its address leaves the inventory.
+
+The VMs get their addresses from DHCP, and every rule between the tiers is built from those addresses. After the lab has been switched off for a while the addresses can be different. `terraform apply` (twice) writes the new ones into the inventory, and one run of `playbooks/stack.yml` then puts them into `nginx.conf`, `pg_hba.conf` and the firewalls and takes the old ones out. Until that run the site answers 504.
+
+`tests/app-lab.sh` checks all of this against the running lab, in the guide's order (16 checks). `tests/app-lab.sh --stack-first` is for a lab rebuilt from its images: it runs `stack.yml` before anything else. `tests/tf-test-app.sh` runs the app servers' Terraform tests with every provider mocked.
 
 ## Vault
 

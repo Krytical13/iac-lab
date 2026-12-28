@@ -2,11 +2,11 @@
 # End-to-end check of the Ansible guide against the running lab, in the guide's order.
 # Needs: the lab up (terraform apply), ansible/.vault_pass, snmpwalk, jq, curl.
 # Checks, stopping at the first failure:
-#   1. ansible linux -m ping                      -> 3 pong
+#   1. ansible linux -m ping                      -> one pong for every host in the inventory
 #   2. playbooks/base.yml twice; the second recap shows changed=0 failed=0 for every host
-#   3. ssh with the lab key still works on all three after SSH hardening
+#   3. ssh with the lab key still works on every host after SSH hardening
 #   4. snmpd answers snmpwalk from the control node with the vault community (ubuntu, rocky)
-#   5. node_exporter answers on 9100 on all three
+#   5. node_exporter answers on 9100 on every host
 #   6. playbooks/docker.yml; docker --version; a container's published port answers from here
 #   7. base.yml again on the Docker host: still changed=0, ip_forward stays 1, the port still answers
 set -uo pipefail
@@ -15,25 +15,31 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 die() { echo "FAIL: $*"; echo "ansible-lab: FAIL"; exit 1; }
 ok() { echo "ok   $*"; }
 ip_of() { ansible-inventory --host "$1" | jq -r .ansible_host; }
-sshq() { ssh -i ~/.ssh/lab_key -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=10 "sysadmin@$(ip_of "$1")" "${@:2}"; }
+# Lab VMs are rebuilt and their addresses reused, so a host key remembered from an earlier
+# VM at the same address is expected here: ssh must not consult known_hosts, or its warning
+# ends up in the output the checks below read (tests/lab-up.sh does the same).
+sshq() { ssh -i ~/.ssh/lab_key -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10 "sysadmin@$(ip_of "$1")" "${@:2}"; }
 recap_ok() { # recap_ok LOG HOSTS: every host line shows changed=0 and failed=0
   local recap; recap=$(sed -n '/PLAY RECAP/,/^$/p' "$1"); echo "$recap"
   [ "$(echo "$recap" | grep -c 'changed=0 ')" -eq "$2" ] || return 1
   [ "$(echo "$recap" | grep -c 'failed=0 ')" -eq "$2" ] || return 1
 }
-hosts="ubuntu-lab-01 rocky-lab-01 vault-lab-01"
+# The three fixed VMs, then the App guide's servers if app-servers.tf is switched on
+# (Terraform then writes them into app-hosts.yml as the group app_servers).
+hosts="ubuntu-lab-01 rocky-lab-01 vault-lab-01 $(ansible-inventory --list | jq -r '.app_servers.hosts // [] | .[]' | xargs)"
+want=$(echo "$hosts" | wc -w)
 docker_host=ubuntu-lab-01
 
 # 1. ping
 n=$(ansible linux -m ansible.builtin.ping 2>&1 | grep -c '"ping": "pong"')
-[ "$n" -eq 3 ] || die "ansible ping: $n pong (expected 3)"
-ok "ansible ping: 3 pong"
+[ "$n" -eq "$want" ] || die "ansible ping: $n pong (expected $want)"
+ok "ansible ping: $n pong"
 
 # 2. the baseline, twice
 ansible-playbook playbooks/base.yml >"$tmp/run1.log" 2>&1 || { tail -20 "$tmp/run1.log"; die "base.yml run 1"; }
 ansible-playbook playbooks/base.yml >"$tmp/run2.log" 2>&1 || { tail -20 "$tmp/run2.log"; die "base.yml run 2"; }
-recap_ok "$tmp/run2.log" 3 || die "second base.yml run is not idempotent or had failures"
-ok "base.yml second run: changed=0 on 3 hosts"
+recap_ok "$tmp/run2.log" "$want" || die "second base.yml run is not idempotent or had failures"
+ok "base.yml second run: changed=0 on $want hosts"
 
 # 3. still reachable after hardening
 for h in $hosts; do

@@ -1,0 +1,13 @@
+---
+# roles/web/meta/main.yml — role metadata (what ansible-galaxy and ansible-lint read).
+galaxy_info:
+  role_name: web
+  author: iac-lab
+  description: nginx with a self-signed certificate, serving one page or passing requests to a group of servers
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Ubuntu
+      versions: [noble]
+
+dependencies: []

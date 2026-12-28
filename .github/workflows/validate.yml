@@ -107,8 +107,9 @@ jobs:
         run: pip install ansible-core ansible-lint
 
       # The same gate as on a control node: installs the collections and the
-      # Galaxy role from requirements.yml, checks the inventory directory parses
-      # cleanly, syntax-checks site.yml and runs ansible-lint.
+      # Galaxy role from requirements.yml (from GitHub, requirements-git.yml,
+      # when galaxy.ansible.com does not answer), checks the inventory directory
+      # parses cleanly, syntax-checks site.yml and runs ansible-lint.
       - name: tests/ansible-static.sh
         run: tests/ansible-static.sh
 

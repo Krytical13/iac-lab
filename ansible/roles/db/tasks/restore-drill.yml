@@ -1,0 +1,88 @@
+---
+# roles/db/tasks/restore-drill.yml — a dump counts once it has been restored.
+# Not part of the role's normal run: playbooks/db-restore-drill.yml includes
+# this file alone (tasks_from). It runs the dump job, restores the file it wrote
+# into a scratch database, compares the row counts and drops the scratch database.
+- name: Count the rows before the dump
+  community.postgresql.postgresql_query:
+    login_db: "{{ db_name }}"
+    query: select count(*) as n from visits
+  become: true
+  become_user: postgres
+  register: db_drill_before
+
+# The same unit the timer starts at night, so the drill tests the real job.
+- name: Run the dump job now
+  ansible.builtin.systemd:
+    name: visits-dump.service
+    state: started
+
+- name: Count the rows after the dump
+  community.postgresql.postgresql_query:
+    login_db: "{{ db_name }}"
+    query: select count(*) as n from visits
+  become: true
+  become_user: postgres
+  register: db_drill_after
+
+- name: List the dumps
+  ansible.builtin.find:
+    paths: "{{ db_dump_dir }}"
+    patterns: "{{ db_name }}-*.dump"
+  register: db_drill_dumps
+
+# block/always: whatever happens inside the block, the tasks under always run.
+# A failed drill must not leave a second copy of the data lying around.
+- name: Restore the newest dump into a scratch database and compare
+  block:
+    - name: Create the scratch database
+      community.postgresql.postgresql_db:
+        name: "{{ db_name }}_restore"
+      become: true
+      become_user: postgres
+
+    # pg_restore is what you would type in an emergency. --no-owner: the copy
+    # belongs to whoever restores it, so the drill needs no second login.
+    - name: Restore the newest dump into it
+      ansible.builtin.command:
+        argv:
+          - pg_restore
+          - --no-owner
+          - --dbname
+          - "{{ db_name }}_restore"
+          - "{{ (db_drill_dumps.files | sort(attribute='mtime') | last).path }}"
+      become: true
+      become_user: postgres
+      changed_when: true
+
+    - name: Count the rows in the restored copy
+      community.postgresql.postgresql_query:
+        login_db: "{{ db_name }}_restore"
+        query: select count(*) as n from visits
+      become: true
+      become_user: postgres
+      register: db_drill_restored
+
+    # On a quiet lab the three numbers are equal. On a busy server visits arrive
+    # while the dump runs, so the honest test is a range: every row that existed
+    # before the dump is in the copy, and no row that came after it.
+    - name: Compare the restored copy with the live table
+      ansible.builtin.assert:
+        that:
+          - db_drill_restored.query_result[0].n >= db_drill_before.query_result[0].n
+          - db_drill_restored.query_result[0].n <= db_drill_after.query_result[0].n
+        success_msg: >-
+          The restored copy holds {{ db_drill_restored.query_result[0].n }} rows; the live table
+          had {{ db_drill_before.query_result[0].n }} before the dump and
+          {{ db_drill_after.query_result[0].n }} after it.
+        fail_msg: >-
+          The restored copy holds {{ db_drill_restored.query_result[0].n }} rows, but the live
+          table had {{ db_drill_before.query_result[0].n }} before the dump and
+          {{ db_drill_after.query_result[0].n }} after it.
+  always:
+    - name: Drop the scratch database
+      community.postgresql.postgresql_db:
+        name: "{{ db_name }}_restore"
+        state: absent
+      become: true
+      become_user: postgres

@@ -1,0 +1,66 @@
+# app-servers.tf.example — the App guide's servers: ONE module block, one VM per name
+#
+# Switch it on by copying it:   cp app-servers.tf.example app-servers.tf
+# Terraform reads every .tf file in this directory, so the copy is all it takes.
+# Everything the app servers need is in this one file: their variables, the
+# block that builds them, their output, and the inventory file for Ansible
+# (written from the template app-hosts.yml.tftpl next to this file).
+# Delete the copy and the next plan shows the app servers and their inventory
+# file "to destroy"; apply it and the lab is three VMs again.
+#
+# Each server needs its own seed ISO on the host first (the seed carries the
+# hostname):   scripts/make-seed.sh <name> ubuntu ~/.ssh/lab_key.pub
+# then         scripts/push-images.sh ...   as in the Hyper-V guide.
+
+variable "app_servers" {
+  description = "Names of the app servers: one VM for each name, all from the one module block below"
+  type        = set(string)
+  default     = ["app-lab-01", "app-lab-02"]
+}
+
+variable "app_server_memory_mb" {
+  description = "Memory in MB for each app server (a small Python service: 1 GB is plenty)"
+  type        = number
+  default     = 1024
+}
+
+# for_each turns this block into one module instance for each name in the set.
+# Each instance has its own address in the state:
+#   module.app_servers["app-lab-01"], module.app_servers["app-lab-02"], ...
+# Add a name to the set and the next apply builds that server and writes the
+# inventory file again. The servers that exist are not touched.
+module "app_servers" {
+  source   = "../../modules/hyperv-vm"
+  for_each = var.app_servers
+
+  vm_name     = each.key
+  source_vhdx = "${var.vhdx_source_path}\\ubuntu-24.04-cloudimg-amd64.vhdx"
+  seed_iso    = "${var.seed_path}\\${each.key}-seed.iso"
+  memory_mb   = var.app_server_memory_mb
+  cpu_count   = 2
+  switch_name = hyperv_network_switch.lab_switch.name
+  vhd_path    = var.vhd_path
+  vm_path     = var.vm_path
+}
+
+locals {
+  # name => address, for every app server that has reported one. A server that
+  # is still booting has none yet and is left out until the next apply.
+  app_ips = { for name, vm in module.app_servers : name => vm.ip if vm.ip != null }
+}
+
+output "app_ips" {
+  description = "App server name => IPv4 address, for every app server that has reported one"
+  value       = local.app_ips
+}
+
+# A second inventory file, next to the hosts.yml that inventory.tf writes, from
+# the template app-hosts.yml.tftpl. Ansible reads every file in an inventory
+# directory and merges them, so these hosts join the linux group (and get its
+# connection settings) and form a group of their own, app_servers. hosts.yml
+# itself is not touched.
+resource "local_file" "app_inventory" {
+  content         = templatefile("${path.module}/app-hosts.yml.tftpl", { hosts = local.app_ips })
+  filename        = "${abspath(path.module)}/../../../ansible/inventories/hyperv-lab/app-hosts.yml"
+  file_permission = "0644"
+}

@@ -1,0 +1,16 @@
+---
+# inventories/hyperv-lab/group_vars/web_servers.yml — what a web server needs
+# beyond the baseline: two ports open to anyone. The base role appends this list
+# to its own rules (SSH, SNMP, node_exporter), so playbooks/base.yml opens these
+# ports too, and playbooks/web.yml applies the same rules before it installs nginx.
+#
+# The group is yours to create: the App guide appends groups-app.yml.example
+# to groups.yml. Until then these settings apply to nothing.
+#
+# ubuntu-lab-01 is also a Docker host, and group_vars/docker_servers.yml sets
+# this same list (to nothing). Two groups, one variable: Ansible keeps one of
+# them. Which one is decided in groups.yml, where the lines you append give
+# web_servers "ansible_group_priority: 10".
+extra_firewall_rules:
+  - { port: "80", proto: tcp, comment: "HTTP (only redirects to HTTPS)" }
+  - { port: "443", proto: tcp, comment: "HTTPS" }

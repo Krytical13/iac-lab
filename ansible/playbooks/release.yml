@@ -1,0 +1,39 @@
+---
+# playbooks/release.yml — put a release of the app on the app servers, ONE SERVER
+# AT A TIME, while the site keeps answering.
+#
+#   ansible-playbook playbooks/release.yml                    the release named in
+#                                                             group_vars/app_servers.yml
+#   ansible-playbook playbooks/release.yml -e app_release=2   this once, another one
+#
+# How the site stays up: while one app server restarts, the web server gets no
+# answer from it and passes that request to the other one (proxy_next_upstream
+# in the web role's nginx.conf). That only works if the servers do not all
+# restart together, which is what "serial: 1" is for.
+#
+# How a bad release is stopped: the role's release tasks ask the app whether it
+# is well (/healthz). If it is not, they put the old release back on that server
+# and fail it. "max_fail_percentage: 0" then ends the play, so the servers after
+# it are never touched and keep serving the release that works.
+#
+# Rolling back is the same command with the older number.
+- name: Release the app, one server at a time
+  hosts: app_servers
+  become: true
+  # The release tasks read nothing from the server's facts, so skip gathering them.
+  gather_facts: false
+  # serial: how many servers the play works on at once. With 1, every task below
+  # finishes on the first server before the second one is started.
+  serial: 1
+  # Any failed server ends the play. (With serial: 1 this is what happens anyway;
+  # it is spelled out so that raising serial later does not quietly change it.)
+  max_fail_percentage: 0
+  tags: release
+
+  tasks:
+    # Only the role's release tasks: copy the release, move the link, restart,
+    # ask /healthz, and go back if the answer is bad. See roles/app/tasks/release.yml.
+    - name: Put the release on this server and check it
+      ansible.builtin.include_role:
+        name: app
+        tasks_from: release

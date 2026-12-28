@@ -1,0 +1,15 @@
+---
+# inventories/hyperv-lab/group_vars/linux/vault_app.yml — the App guide's secret:
+# the password of the "visits" database login. The db role sets it and the app
+# role reads it, so it lives in the group both kinds of server belong to.
+# A LAB value, encrypted with the same public lab password as vault.yml next to
+# this file ("labpassword", printed in the guide): it shows the mechanism and
+# protects nothing. Replace it with:
+#   ansible-vault encrypt_string '<a new password>' --name vault_visits_db_password
+vault_visits_db_password: !vault |
+          $ANSIBLE_VAULT;1.1;AES256
+          38646335343966376336646131363561666162616339303461393635363464353666656662643665
+          6363666232313330366336363237626664653264356366340a646534323139353235613539393566
+          39313666383531353737663261353930663132376138343066366537356262346332623436323039
+          6466313035303035310a373432326431386165353534653663653431343963633966383066336561
+          32313237333530306663306266663865363039656435356664353436313339623130

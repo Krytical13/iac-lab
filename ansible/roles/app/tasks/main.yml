@@ -1,0 +1,126 @@
+---
+# roles/app/tasks/main.yml — the visits app on one server. In order: what it runs
+# on, the account it runs as, its directories, its settings, its service unit,
+# then the release itself (tasks/release.yml), then start at boot.
+#
+# On the server:
+#   /opt/visits/releases/<n>/visits.py   one directory per release, never changed afterwards
+#   /opt/visits/current                  a link to the release that runs
+#   /etc/visits/visits.env               where the database is, and the password
+#   /etc/systemd/system/visits.service   gunicorn, started from /opt/visits/current
+- name: Stop early on a family this role was not written for
+  ansible.builtin.assert:
+    that: ansible_facts['os_family'] == 'Debian'
+    fail_msg: >-
+      The app role is written for the Debian family (it uses Ubuntu's package
+      names). {{ inventory_hostname }} is {{ ansible_facts['os_family'] }}.
+    quiet: true
+
+- name: Stop early if the inventory has no database server
+  ansible.builtin.assert:
+    that: groups['db_servers'] | default([]) | length > 0
+    fail_msg: >-
+      The app needs the address of a database server, and the inventory has no
+      host in the db_servers group. Add the group to
+      inventories/hyperv-lab/groups.yml: see ansible-inventory --graph.
+    quiet: true
+
+# All three come from Ubuntu's own packages: no pip, no virtual environment,
+# and apt updates them with the rest of the system. Flask and the PostgreSQL
+# driver are in Ubuntu's "main" section, which Canonical patches. gunicorn is in
+# "universe", where security fixes are best effort unless the server has Ubuntu Pro.
+- name: Install what the app runs on
+  ansible.builtin.apt:
+    name:
+      - python3-flask
+      - python3-psycopg2
+      - gunicorn
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+# A system account with no shell and no home of its own: the app can run as
+# it, and nobody can log in as it.
+- name: Create the account the app runs as
+  ansible.builtin.user:
+    name: "{{ app_user }}"
+    system: true
+    shell: /usr/sbin/nologin
+    home: /opt/visits
+    create_home: false
+
+# root owns the code, the app's account only reads it: a bug in the app cannot
+# rewrite the app.
+- name: Create the app's directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /opt/visits, group: root, mode: "0755" }
+    - { path: /opt/visits/releases, group: root, mode: "0755" }
+    - { path: /etc/visits, group: root, mode: "0755" }
+
+# Readable by root alone. systemd reads the file itself, as root, and hands the
+# values to the app as environment variables, so the app's account never needs
+# to open it.
+# no_log: this file holds the password, and without it a run with --diff would
+# print the file's content, password included.
+- name: Write the settings the app reads
+  ansible.builtin.template:
+    src: visits.env.j2
+    dest: /etc/visits/visits.env
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  register: app_env_file
+
+- name: Install the service unit
+  ansible.builtin.template:
+    src: visits.service.j2
+    dest: /etc/systemd/system/visits.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: app_unit_file
+
+# The same task file playbooks/release.yml runs, one server at a time. Here it
+# also restarts the app when the unit or the settings changed.
+- name: Put the release in place, switch to it and check it
+  ansible.builtin.include_tasks: release.yml
+  vars:
+    app_restart: "{{ app_env_file is changed or app_unit_file is changed }}"
+
+- name: Start the app at boot
+  ansible.builtin.systemd:
+    name: visits
+    enabled: true
+    state: started
+
+# The firewall rule for the app's port comes from group_vars/app_servers.yml, and
+# the base role's firewall tasks only ever ADD rules. If the web server got a
+# new address, the old one would keep its way in. These two tasks take such
+# rules back. ufw has no module that lists rules, so the first task runs
+# "ufw status" (it changes nothing, hence check_mode: false and changed_when:
+# false) and the second deletes every rule for this port from another address.
+- name: Read the firewall's rules
+  ansible.builtin.command: ufw status
+  register: app_firewall
+  changed_when: false
+  check_mode: false
+
+- name: Close the app's port to addresses that are no longer a web server
+  community.general.ufw:
+    rule: allow
+    port: "{{ app_port }}"
+    proto: tcp
+    src: "{{ item }}"
+    delete: true
+  loop: >-
+    {{ app_firewall.stdout
+       | regex_findall('(?m)^' ~ app_port ~ '/tcp\s+ALLOW\s+(\S+)')
+       | map('regex_replace', '^Anywhere$', 'any')
+       | difference(app_client_addresses) }}

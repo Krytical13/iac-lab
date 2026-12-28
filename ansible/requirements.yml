@@ -1,6 +1,9 @@
 ---
 # ansible/requirements.yml — everything the project needs from Ansible Galaxy.
 # Install both sections with:   ansible-galaxy install -r requirements.yml
+# If galaxy.ansible.com is down, requirements-git.yml has the same list from
+# GitHub. Add a collection here and you add it there too; tests/ansible-static.sh
+# compares the two.
 #
 # Collections accept version ranges. ansible-core ships only ansible.builtin;
 # the roles here use modules from these collections.
@@ -9,6 +12,10 @@ collections:
     version: ">=2.0.0"
   - name: community.general        # ufw
     version: ">=12.0.0"
+  - name: community.crypto         # private key and self-signed certificate (App guide, web role)
+    version: ">=3.0.0"
+  - name: community.postgresql     # login, database and table (App guide, db role)
+    version: ">=4.0.0"
   - name: community.hashi_vault    # HashiCorp Vault lookups (Vault guide)
     version: ">=7.0.0"
   - name: ansible.windows          # win_* modules (Windows module; no lab VM yet)

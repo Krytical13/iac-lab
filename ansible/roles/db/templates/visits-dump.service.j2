@@ -1,0 +1,17 @@
+# /etc/systemd/system/visits-dump.service — written by the db role.
+# Started by visits-dump.timer; start it by hand with: systemctl start visits-dump.service
+[Unit]
+Description=Dump the {{ db_name }} database
+Requires=postgresql.service
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=postgres
+# -Fc is PostgreSQL's own compressed format; pg_restore reads it. The dump is
+# written under a temporary name and renamed when it is complete, so a file
+# named *.dump is never half a dump.
+# In a unit file a literal % is written %% and a literal $ is written $$.
+ExecStart=/bin/sh -c 'f={{ db_dump_dir }}/{{ db_name }}-$$(date +%%Y%%m%%d-%%H%%M%%S).dump; pg_dump -Fc -f "$$f.tmp" {{ db_name }} && mv "$$f.tmp" "$$f"'
+# Keep the newest {{ db_dump_keep }}, delete the rest.
+ExecStart=/bin/sh -c 'ls -1t {{ db_dump_dir }}/{{ db_name }}-*.dump | tail -n +{{ db_dump_keep | int + 1 }} | xargs -r rm -f --'

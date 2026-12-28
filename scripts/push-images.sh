@@ -31,8 +31,8 @@ SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=10)
 root_fwd="${IMAGE_ROOT//\\//}"
 root_fwd="${root_fwd%/}"
 
-remote_sha256() { # Windows path → lowercase SHA256, or empty. PowerShell is passed base64-encoded so quoting survives.
-  local ps="(Get-FileHash -Algorithm SHA256 -Path '$1' -ErrorAction SilentlyContinue).Hash.ToLower()"
+remote_sha256() { # Windows path → lowercase SHA256, or nothing when the host does not have the file. PowerShell is passed base64-encoded so quoting survives.
+  local ps="\$h = Get-FileHash -Algorithm SHA256 -Path '$1' -ErrorAction SilentlyContinue; if (\$h) { \$h.Hash.ToLower() }"
   ssh "${SSH_OPTS[@]}" "$TARGET" powershell -NoProfile -NonInteractive -EncodedCommand \
     "$(printf '%s' "$ps" | iconv -f UTF-8 -t UTF-16LE | base64 -w0)" 2>/dev/null | tr -d '\r\n'
 }
@@ -40,7 +40,11 @@ remote_sha256() { # Windows path → lowercase SHA256, or empty. PowerShell is p
 push() { # local file, remote subdirectory (Images or Images\seeds)
   local f="$1" sub="$2" name; name="$(basename "$f")"
   local win="$IMAGE_ROOT\\$sub\\$name"
-  local have; have="$(remote_sha256 "$win")"
+  # A file the host does not have yet gives no checksum, and some hosts answer that with
+  # exit code 1. Under set -e that must not end the script: no checksum means "copy it".
+  # Only ssh's own failure (255: no connection, key refused) stops here, with a message.
+  local have code=0; have="$(remote_sha256 "$win")" || code=$?
+  [ "$code" -ne 255 ] || { echo "cannot reach $TARGET over SSH (check the name, the user and --key)" >&2; exit 1; }
   if [ -n "$have" ] && [ "$have" = "$(sha256sum "$f" | cut -d' ' -f1)" ]; then echo "have     $name"; return; fi
   echo "copy     $name ($(du -h "$f" | cut -f1))"
   scp -q "${SSH_OPTS[@]}" "$f" "$TARGET:$root_fwd/${sub//\\//}/$name"

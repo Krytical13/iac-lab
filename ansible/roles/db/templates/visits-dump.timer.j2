@@ -1,0 +1,12 @@
+# /etc/systemd/system/visits-dump.timer — written by the db role.
+# See when it runs next with: systemctl list-timers visits-dump.timer
+[Unit]
+Description=Nightly dump of the {{ db_name }} database
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+# If the server was off at 02:30, run once when it is back up.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

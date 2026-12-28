@@ -1,0 +1,30 @@
+---
+# roles/app/defaults/main.yml — every setting of the app role, with the value
+# the lab uses. Override one in group_vars, or for one run with -e.
+
+# Which release runs. The releases are the directories in this role's
+# files/releases/. The lab sets this in group_vars/app_servers.yml, so that
+# "which release should run" is a line in the code and not something typed once.
+app_release: "1"
+
+app_port: 8000
+app_user: visits            # the system account the app runs as; it cannot log in
+
+# Who may reach the app's port: the web servers, by their inventory addresses.
+# group_vars/app_servers.yml opens the port to them in the firewall.
+app_client_addresses: "{{ groups['web_servers'] | default([]) | map('extract', hostvars, 'ansible_host') | list }}"
+
+# Where the database is and how to log in. A role cannot see another role's
+# defaults, so these repeat what the db role creates (db_name, db_user); the
+# password is the same encrypted value in group_vars/linux/vault_app.yml.
+# The address is the inventory's address of the first database server: the
+# database server is not part of the app servers' play, so there are no
+# gathered facts about it to read an address from.
+app_db_host: "{{ hostvars[(groups['db_servers'] | default(['none']))[0]].ansible_host | default('') }}"
+app_db_name: visits
+app_db_user: visits
+app_db_password: "{{ vault_visits_db_password }}"
+
+# Set by the role itself when the unit or the settings file changed, so the
+# release tasks restart the app once. Not something to set by hand.
+app_restart: false

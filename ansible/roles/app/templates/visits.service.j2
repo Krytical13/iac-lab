@@ -1,0 +1,25 @@
+# /etc/systemd/system/visits.service — written by the app role.
+# Logs: journalctl -u visits
+[Unit]
+Description=visits app (the release /opt/visits/current points at)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User={{ app_user }}
+Group={{ app_user }}
+# systemd reads this file itself, before it starts the app as {{ app_user }}.
+EnvironmentFile=/etc/visits/visits.env
+# "current" is a link; systemd follows it when the service starts, which is why
+# a release takes effect on a restart.
+WorkingDirectory=/opt/visits/current
+# gunicorn runs the object "app" from visits.py in two worker processes. It
+# listens on every address of the server; the firewall decides who may reach
+# port {{ app_port }} (group_vars/app_servers.yml: the web server only).
+ExecStart=/usr/bin/gunicorn --workers 2 --bind 0.0.0.0:{{ app_port }} --access-logfile - visits:app
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

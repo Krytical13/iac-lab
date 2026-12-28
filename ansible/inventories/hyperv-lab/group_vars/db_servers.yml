@@ -1,0 +1,21 @@
+---
+# inventories/hyperv-lab/group_vars/db_servers.yml — what a database server
+# needs beyond the baseline: port 5432, open to the app servers and nobody else.
+# The group is yours to create: the App guide appends groups-app.yml.example
+# to groups.yml.
+#
+# The list is BUILT from the app_servers group, one rule per server, so a server
+# Terraform adds gets its rule on the next run. Read the expression left to right:
+#   groups['app_servers']                     the host names in the group
+#   map('extract', hostvars, 'ansible_host')  each name → its address in the inventory
+#   map('community.general.dict_kv', 'src')   each address → { src: <address> }
+#   map('combine', {...})                     add the port, protocol and comment
+# The address comes from the inventory, not from gathered facts: facts exist only
+# for hosts this run has already logged in to, and the database play, which comes
+# first, logs in to the database server alone.
+extra_firewall_rules: >-
+  {{ groups['app_servers'] | default([])
+     | map('extract', hostvars, 'ansible_host')
+     | map('community.general.dict_kv', 'src')
+     | map('combine', {'port': '5432', 'proto': 'tcp', 'comment': 'PostgreSQL, app servers only'})
+     | list }}

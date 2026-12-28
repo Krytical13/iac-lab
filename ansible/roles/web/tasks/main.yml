@@ -1,0 +1,137 @@
+---
+# roles/web/tasks/main.yml — nginx with HTTPS on one server. In order: packages,
+# a private key and a certificate, the page, the configuration, the service.
+# The order matters: the configuration names the certificate, and nginx refuses a
+# configuration whose certificate file does not exist.
+- name: Stop early on a family this role was not written for
+  ansible.builtin.assert:
+    that: ansible_facts['os_family'] == 'Debian'
+    fail_msg: >-
+      The web role is written for the Debian family (it names the www-data user
+      and Ubuntu's paths). {{ inventory_hostname }} is {{ ansible_facts['os_family'] }}.
+    quiet: true
+
+- name: Stop early if the group to pass requests to has no servers
+  ansible.builtin.assert:
+    that: web_backend_group == '' or (groups[web_backend_group] | default([]) | length > 0)
+    fail_msg: >-
+      web_backend_group is "{{ web_backend_group }}", but the inventory has no
+      servers in that group. The app servers come from Terraform
+      (app-servers.tf writes app-hosts.yml): see ansible-inventory --graph.
+    quiet: true
+
+- name: Stop early if a new certificate would be due for renewal at once
+  ansible.builtin.assert:
+    that: (web_cert_days | int) > (web_cert_renew_days | int)
+    fail_msg: >-
+      web_cert_days is {{ web_cert_days }} and web_cert_renew_days is {{ web_cert_renew_days }}:
+      a certificate that lasts {{ web_cert_days }} days would be replaced on every run.
+    quiet: true
+
+- name: Install nginx and what the certificate modules need
+  ansible.builtin.apt:
+    name:
+      - nginx
+      - python3-cryptography      # the community.crypto modules run on the server and import it
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Create the directory for the key and the certificate
+  ansible.builtin.file:
+    path: "{{ web_tls_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+# The key is made ON the server and never leaves it. A second run finds the key
+# and leaves it alone; it does not make a new one.
+- name: Create the private key
+  community.crypto.openssl_privatekey:
+    path: "{{ web_tls_dir }}/{{ web_server_name }}.key"
+    type: ECC
+    curve: secp256r1
+    owner: root
+    group: root
+    mode: "0600"
+
+# A certificate is made from a request that says who it is for. The _pipe module
+# returns the request instead of writing a file nobody needs afterwards; it
+# reads the key and changes nothing on the server, hence changed_when: false.
+- name: Describe the certificate (name and alternative name)
+  community.crypto.openssl_csr_pipe:
+    privatekey_path: "{{ web_tls_dir }}/{{ web_server_name }}.key"
+    common_name: "{{ web_server_name }}"
+    subject_alt_name:
+      - "DNS:{{ web_server_name }}"
+  register: web_csr
+  changed_when: false
+
+# The certificate module below never replaces a certificate because of its age:
+# it compares the name and the key and ignores the dates, so an expired
+# certificate would stay where it is. This task asks the one question it does
+# not: is the certificate on the server still valid web_cert_renew_days from
+# now? On the first run there is no certificate to ask about; the task fails,
+# and failed_when: false lets the play go on to make one.
+- name: Look at the certificate that is there
+  community.crypto.x509_certificate_info:
+    path: "{{ web_tls_dir }}/{{ web_server_name }}.crt"
+    valid_at:
+      renew_by: "+{{ web_cert_renew_days }}d"
+  register: web_cert_now
+  failed_when: false
+
+# selfsigned: the certificate is signed with its own key, so nothing vouches for
+# it but itself. Fine for a lab; a browser will warn, and curl needs -k or
+# --cacert. A second run keeps the certificate. force makes a new one when the
+# task above found fewer than web_cert_renew_days left.
+- name: Create the self-signed certificate
+  community.crypto.x509_certificate:
+    path: "{{ web_tls_dir }}/{{ web_server_name }}.crt"
+    privatekey_path: "{{ web_tls_dir }}/{{ web_server_name }}.key"
+    csr_content: "{{ web_csr.csr }}"
+    provider: selfsigned
+    selfsigned_not_after: "+{{ web_cert_days }}d"
+    force: "{{ web_cert_now.valid_at is defined and not web_cert_now.valid_at.renew_by }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Create the directory for the page
+  ansible.builtin.file:
+    path: "{{ web_root }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the page
+  ansible.builtin.template:
+    src: index.html.j2
+    dest: "{{ web_root }}/index.html"
+    owner: root
+    group: root
+    mode: "0644"
+
+# validate runs nginx's own check on the NEW file before it replaces the old
+# one (%s is the new file's temporary path). If nginx rejects it, the task
+# fails, the file in /etc/nginx is untouched and the site keeps running.
+# This role owns the whole nginx.conf because that check needs a whole
+# configuration: a single site file cannot be tested on its own.
+- name: Write the nginx configuration
+  ansible.builtin.template:
+    src: nginx.conf.j2
+    dest: /etc/nginx/nginx.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: nginx -t -c %s
+  notify: Reload nginx
+
+- name: Enable and start nginx
+  ansible.builtin.service:
+    name: nginx
+    enabled: true
+    state: started
