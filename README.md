@@ -36,7 +36,7 @@ Every workflow names every action by commit, with its version in a comment, beca
 
 ## Ansible
 
-Run every Ansible command from `ansible/`, where `ansible.cfg` lives. Install what the roles need once (`ansible-galaxy install -r requirements.yml`; when galaxy.ansible.com is down, `ansible-galaxy install -r requirements-git.yml --no-deps` gets the same role and collections from GitHub), create `.vault_pass` (the lab password is `labpassword`; the file is gitignored), then `ansible-playbook playbooks/base.yml` configures the VMs Terraform built. `tests/ansible-static.sh` is the lint and syntax gate the CI workflow runs. It takes the GitHub route by itself when Galaxy does not answer.
+Run every Ansible command from `ansible/`, where `ansible.cfg` lives. Install what the roles need once: `ansible-galaxy install -r requirements-git.yml --no-deps` takes the role and the collections from their authors' GitHub repositories, each at one named commit. (`requirements.yml` is the same list in Ansible Galaxy's form. galaxy.ansible.com has been offline since 26 December 2026 because of a security incident, and this project installs nothing from it until its operators say it is clean.) Then create `.vault_pass` (the lab password is `labpassword`; the file is gitignored), then `ansible-playbook playbooks/base.yml` configures the VMs Terraform built. `tests/ansible-static.sh` is the lint and syntax gate the CI workflow runs. It installs from the GitHub list and asks each repository whether its release tag still names the commit in the list.
 
 ## The app stack
 
