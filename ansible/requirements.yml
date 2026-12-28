@@ -1,6 +1,9 @@
 ---
 # ansible/requirements.yml — everything the project needs from Ansible Galaxy.
 # Install both sections with:   ansible-galaxy install -r requirements.yml
+# If galaxy.ansible.com is down, requirements-git.yml has the same list from
+# GitHub. Add a collection here and you add it there too; tests/ansible-static.sh
+# compares the two.
 #
 # Collections accept version ranges. ansible-core ships only ansible.builtin;
 # the roles here use modules from these collections.
