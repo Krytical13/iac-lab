@@ -16,12 +16,11 @@
 # Terraform-written hosts.yml is absent (CI, a fresh fork) the example file
 # stands in for it.
 #
-# Nothing here comes from Ansible Galaxy. galaxy.ansible.com has been offline
-# since 26 December 2026 because of a security incident, and whether anything it
-# served was altered has not been said. Until its operators say it is clean, the
-# project installs from GitHub. FROM_GALAXY=1 brings the earlier order back:
-# requirements.yml from Galaxy first, the GitHub list only when Galaxy does not
-# answer.
+# Nothing here comes from Ansible Galaxy: the project installs from GitHub, each
+# entry at one commit (requirements-git.yml says why; galaxy.ansible.com was
+# offline from 26 to 30 December 2026). FROM_GALAXY=1 brings the earlier order
+# back: requirements.yml from Galaxy first, the GitHub list only when Galaxy
+# does not answer.
 set -uo pipefail
 cd "$(dirname "$0")/../ansible" || exit 2
 fail=0
