@@ -5,11 +5,12 @@
 #
 #   ansible-galaxy install -r requirements-git.yml --no-deps
 #
-# Why not Ansible Galaxy: galaxy.ansible.com has been offline since 26 December
-# 2026 because of a security incident, and whether anything it served was
-# altered has not been said (https://forum.ansible.com/t/47041). Until its
-# operators say it is clean, nothing here comes from it. requirements.yml stays:
-# it is the same list in the form every Ansible project has.
+# Why not Ansible Galaxy: galaxy.ansible.com was offline from 26 to 30 December
+# 2026 after a break-in (https://forum.ansible.com/t/47041). Its operators have
+# since inspected what it holds and report no sign of tampering; downloads work
+# again. The project still installs from this list: it does not need Galaxy to
+# answer, and it names exactly what gets installed. requirements.yml stays: it
+# is the same list in the form every Ansible project has.
 #
 # Each entry names a commit, with the release it belongs to beside it. A tag can
 # be moved to other code; a commit cannot. tests/ansible-static.sh asks each

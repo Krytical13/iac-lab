@@ -3,10 +3,11 @@
 # Ansible project has: names for Ansible Galaxy to look up. With Galaxy, both
 # sections install with:   ansible-galaxy install -r requirements.yml
 #
-# The project does not install from this file at the moment. galaxy.ansible.com
-# has been offline since 26 December 2026 because of a security incident; until
-# its operators say it is clean, requirements-git.yml is the list to install
-# from. It has the same role and collections from GitHub. Add a collection here
+# The project itself installs from requirements-git.yml: the same role and
+# collections from GitHub, each at one commit. That list was written while
+# galaxy.ansible.com was offline (26 to 30 December 2026, a security incident)
+# and stayed, because it does not need Galaxy to answer. This file works again,
+# and the Ansible guide uses it where it teaches Galaxy. Add a collection here
 # and you add it there too; tests/ansible-static.sh compares the two.
 #
 # Collections accept version ranges. ansible-core ships only ansible.builtin;
