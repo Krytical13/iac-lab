@@ -1,0 +1,46 @@
+---
+# roles/compose/defaults/main.yml — every setting of the compose role, with the
+# value the lab uses. Override one in group_vars, or for one run with -e.
+
+# present: the project runs. absent: its containers and its network are removed,
+# and the volume with the database's files stays.
+compose_state: present
+# Only with compose_state=absent: also remove the volume, and the visits with it.
+compose_remove_data: false
+
+# The Compose project's name. Docker puts it in front of everything the project
+# creates: the containers visits-app-1 and visits-db-1, the volume visits_db-data.
+compose_project: visits
+# Where the project's files go on the server.
+compose_dir: /opt/visits-compose
+
+# Which release of the app the image is built from: the same directories the
+# app role installs on a server (roles/app/files/releases/).
+compose_release: "1"
+
+# The port on the SERVER that leads to the app in its container.
+compose_port: 8080
+
+# Who may reach that port. Docker publishes a port ahead of ufw, so ufw cannot
+# close it; the role writes a rule of its own (tasks/firewall.yml).
+compose_allowed_from: "{{ lab_network }}"
+# The interface that faces the network. The rule judges only packets that
+# arrive there, so the containers' own answers are left alone.
+compose_interface: "{{ ansible_facts['default_ipv4']['interface'] }}"
+
+# The images, each by tag AND digest. A tag can be moved to another image; the
+# digest after the @ cannot. To raise one, read what changed, then look the new
+# digest up:   docker buildx imagetools inspect postgres:17.12
+# From PostgreSQL 18 on the image keeps its files one directory higher
+# (/var/lib/postgresql): the volume line in compose.yaml.j2 has to change with it.
+compose_db_image: "postgres:17.12@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57"
+compose_app_base_image: "ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09"
+
+# The database inside the project. The password is the same encrypted value the
+# db role uses (inventories/hyperv-lab/group_vars/linux/vault_app.yml).
+compose_db_name: visits
+compose_db_user: visits
+compose_db_password: "{{ vault_visits_db_password }}"
+
+# How long the play waits for both containers to report "healthy".
+compose_wait_seconds: 120

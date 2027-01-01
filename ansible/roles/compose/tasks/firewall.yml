@@ -1,0 +1,32 @@
+---
+# roles/compose/tasks/firewall.yml — who may reach the port the app publishes.
+# ufw cannot say: Docker writes its own rules ahead of ufw's (the Ansible guide
+# shows this by hand, in its Docker module). The rule lives in a small script,
+# and a systemd unit runs the script at every boot, because iptables rules are
+# gone after a restart of the server.
+- name: Install the script that writes the rule
+  ansible.builtin.template:
+    src: published-ports.sh.j2
+    dest: /usr/local/sbin/published-ports
+    owner: root
+    group: root
+    mode: "0755"
+  register: compose_rule_script
+
+- name: Install the unit that runs the script at boot
+  ansible.builtin.template:
+    src: published-ports.service.j2
+    dest: /etc/systemd/system/published-ports.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: compose_rule_unit
+
+# restarted runs the script again, which is how a changed rule takes effect.
+# On a run that changed nothing, started leaves it alone.
+- name: Put the rule in place, now and at every boot
+  ansible.builtin.systemd:
+    name: published-ports
+    enabled: true
+    daemon_reload: "{{ compose_rule_unit is changed }}"
+    state: "{{ 'restarted' if (compose_rule_script is changed or compose_rule_unit is changed) else 'started' }}"

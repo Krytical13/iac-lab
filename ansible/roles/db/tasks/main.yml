@@ -103,10 +103,14 @@
 # server that left the group, or got a new address, would keep its old rule for
 # good. These two tasks take such rules back: read what the firewall has, then
 # remove every rule for this port whose source is not an app server today.
+# The tag is the one the playbooks give the base role's firewall tasks, so that
+# --skip-tags firewall leaves out all of them (tests/stack-containers.sh does:
+# a container has no firewalld).
 - name: Read the firewall's rules
   ansible.posix.firewalld_info:
     active_zones: true
   register: db_firewall
+  tags: [firewall]
 
 - name: Close the database port to addresses that are no longer app servers
   ansible.posix.firewalld:
@@ -119,6 +123,7 @@
        | select('search', 'port="' ~ db_port ~ '"')
        | reject('search', 'source address="(' ~ (db_client_addresses | map('regex_escape') | join('|')) ~ ')"')
        | list }}
+  tags: [firewall]
 
 - name: Create the directory for the nightly dumps
   ansible.builtin.file:

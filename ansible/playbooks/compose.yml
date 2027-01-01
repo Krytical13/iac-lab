@@ -1,0 +1,18 @@
+---
+# playbooks/compose.yml — the App guide's app once more, as two containers on one
+# Docker host: the app and its own PostgreSQL, started by Docker Compose. It
+# stands beside the stack on the four servers and shares nothing with it but
+# the app's code.
+#
+#   ansible-playbook playbooks/compose.yml                         set it up, or change it
+#   ansible-playbook playbooks/compose.yml -e compose_release=2    another release of the app
+#   ansible-playbook playbooks/compose.yml -e compose_state=absent take the containers away
+#
+# Which hosts are docker_servers is decided in inventories/hyperv-lab/groups.yml.
+# Docker itself comes from playbooks/docker.yml.
+- name: The visits app in containers
+  hosts: docker_servers
+  become: true
+  roles:
+    - role: compose
+      tags: [compose]

@@ -1,0 +1,24 @@
+---
+# roles/patch/tasks/RedHat.yml — updates on the RedHat family (Rocky).
+- name: Install every waiting update (dnf)
+  ansible.builtin.dnf:
+    name: "*"
+    state: latest   # noqa: package-latest  (installing the latest of everything is this task's whole job)
+    update_cache: true
+    lock_timeout: "{{ patch_lock_timeout }}"
+  tags: [updates]
+
+# "dnf needs-restarting -r" compares what is installed with what is running. It
+# exits with 0 when no restart is needed and with 1 when one is, so 1 is an
+# answer here and not a failure. The command only reads: it runs in check mode
+# too, and never counts as a change.
+- name: Ask whether a restart is waiting (dnf needs-restarting -r)
+  ansible.builtin.command: dnf needs-restarting -r
+  register: patch_needs_restarting
+  changed_when: false
+  failed_when: patch_needs_restarting.rc not in [0, 1]
+  check_mode: false
+
+- name: Note the answer
+  ansible.builtin.set_fact:
+    patch_reboot_waiting: "{{ patch_needs_restarting.rc == 1 }}"

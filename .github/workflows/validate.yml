@@ -103,8 +103,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      # Named versions, so that a new release of either tool cannot turn this
+      # job red (or green) on a day when nobody changed the repository. To raise
+      # them: put in the new numbers, push a branch, and read what the job says.
       - name: install ansible-core and ansible-lint
-        run: pip install ansible-core ansible-lint
+        run: pip install ansible-core==2.21.7 ansible-lint==26.11.1
 
       # The same gate as on a control node: installs the role and the
       # collections from GitHub (requirements-git.yml, nothing from Ansible

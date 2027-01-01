@@ -1,0 +1,28 @@
+#!/bin/sh
+# /usr/local/sbin/published-ports — written by the compose role. Run by
+# published-ports.service at boot, before Docker starts, and again by the role
+# whenever this file changes.
+#
+# Docker publishes a port with rules of its own, ahead of ufw's, so ufw cannot
+# close it. Docker leaves one chain to the administrator: every packet on its
+# way to a container passes through DOCKER-USER first. This script keeps a chain
+# of its own, PUBLISHED-PORTS, and sends DOCKER-USER through it. Because the
+# chain is this script's alone, it can be emptied and filled again on every run
+# without touching anybody else's rules.
+set -eu
+
+# -N makes the chain; when it exists already, -F empties it.
+iptables -N PUBLISHED-PORTS 2>/dev/null || iptables -F PUBLISHED-PORTS
+
+# Drop what arrives from the network ({{ compose_interface }}), was sent to port {{ compose_port }} of
+# this server, and does not come from {{ compose_allowed_from }}.
+# By the time a packet gets here Docker has rewritten its destination to the
+# container's own address and port, so the rule asks connection tracking for
+# the port the sender used (--ctorigdstport).
+iptables -A PUBLISHED-PORTS -i {{ compose_interface }} ! -s {{ compose_allowed_from }} -p tcp -m conntrack --ctorigdstport {{ compose_port }} -j DROP
+
+# At boot this runs before Docker: make Docker's chain if it is not there yet.
+# Docker keeps a DOCKER-USER chain it finds.
+iptables -N DOCKER-USER 2>/dev/null || true
+# -C asks whether the jump is there; -I puts it first if not.
+iptables -C DOCKER-USER -j PUBLISHED-PORTS 2>/dev/null || iptables -I DOCKER-USER -j PUBLISHED-PORTS

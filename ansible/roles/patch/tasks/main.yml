@@ -1,0 +1,25 @@
+---
+# roles/patch/tasks/main.yml — one server's updates: install what is waiting,
+# find out whether the system wants a restart, and restart it if so. Whether the
+# server is well again afterwards is not judged here: each play of
+# playbooks/patch.yml asks in its own way, because "well" means something
+# different for an app server, a web server and a database.
+- name: Stop early on a value patch_reboot does not have
+  ansible.builtin.assert:
+    that: patch_reboot in ['when_needed', 'always', 'never']
+    fail_msg: 'patch_reboot is "{{ patch_reboot }}". It can be when_needed, always or never.'
+    quiet: true
+
+# The two families install updates with different tools and say "a restart is
+# waiting" in different ways. One task file each, picked by the family's name.
+- name: Install updates and ask whether a restart is waiting
+  ansible.builtin.include_tasks: "{{ ansible_facts['os_family'] }}.yml"
+
+# The module restarts the server, waits until it answers SSH again and only then
+# lets the play go on. Until it does, this server's play stands still: with
+# serial: 1 in the playbook, no other server is touched in the meantime.
+- name: Restart the server
+  ansible.builtin.reboot:
+    msg: Restart after updates (playbooks/patch.yml)
+    reboot_timeout: "{{ patch_reboot_timeout }}"
+  when: patch_reboot == 'always' or (patch_reboot == 'when_needed' and patch_reboot_waiting)

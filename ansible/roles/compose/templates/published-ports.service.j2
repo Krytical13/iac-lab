@@ -1,0 +1,17 @@
+# /etc/systemd/system/published-ports.service — written by the compose role.
+# iptables rules do not survive a reboot. This unit puts the rule for the
+# published port back at every boot, BEFORE Docker starts the containers, so
+# the port is never open to everyone in between.
+[Unit]
+Description=Firewall rule for the port the visits containers publish
+Before=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/published-ports
+# The unit counts as "active" after the script has run, so systemctl status
+# shows whether the rule was put in place.
+RemainAfterExit=true
+
+[Install]
+WantedBy=multi-user.target
