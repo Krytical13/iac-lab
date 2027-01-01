@@ -1,0 +1,17 @@
+---
+# inventories/hyperv-lab/group_vars/intranet.yml: settings of the intranet
+# server that the Adopt guide takes over.
+#
+# The password file's content was read from the server (not typed again) and
+# encrypted with:  ansible-vault encrypt_string --name intranet_htpasswd
+# It is encrypted with the LAB vault password ("labpassword", printed in the
+# Ansible guide), and the password behind the hash is printed in
+# scripts/adopt/hand-built.sh. It shows the mechanism and protects nothing.
+intranet_htpasswd: !vault |
+          $ANSIBLE_VAULT;1.1;AES256
+          66383637316639623134373433346636646635623665353964346531396434363265663635643637
+          6237663863376465323461346335346665376462346136360a626661303338313463336463303231
+          65303663363931623565643163373530343938303532623561643262363232356538663136343137
+          6539613633363362300a646239326466333264653439366133653632633530363239316433336661
+          39656430323838383836386435613436656662353962646437383465336539333733376133383966
+          3335663130643561663862323334393966323065346165376239

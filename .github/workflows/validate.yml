@@ -93,6 +93,21 @@ jobs:
         working-directory: terraform/environments/azure-identity
         run: terraform test
 
+      # The Adopt guide's root module takes over a server that was built by
+      # hand. Its import blocks need a real host; the tests stand in for the
+      # two imported resources and check what the code says about them.
+      - name: terraform init (adopt)
+        working-directory: terraform/environments/adopt
+        run: terraform init -backend=false -input=false
+
+      - name: terraform validate (adopt)
+        working-directory: terraform/environments/adopt
+        run: terraform validate
+
+      - name: terraform test (adopt)
+        working-directory: terraform/environments/adopt
+        run: terraform test
+
       # The virtual machine layer is never applied by the lab: a machine bills.
       # Its code is checked here as far as a check without an account goes.
       - name: terraform init (azure-vm)
@@ -162,6 +177,13 @@ jobs:
       # site.yml and runs ansible-lint.
       - name: tests/ansible-static.sh
         run: tests/ansible-static.sh
+
+      # The Adopt guide's scripts, without a host: the report script's shape and
+      # that it holds still, the drift check's exit codes, the two PowerShell
+      # files, the role's tags. After the step above, which installs the
+      # collections and writes the lab's vault password file.
+      - name: tests/adopt-static.sh
+        run: tests/adopt-static.sh
 
   vault:
     name: vault dev-server smoke test

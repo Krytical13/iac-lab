@@ -17,6 +17,10 @@ A self-paced Infrastructure as Code lab: Terraform builds Linux VMs on a Hyper-V
 | `terraform/environments/azure/` | Root module for an Azure subscription: one lab resource group with cost guardrails (two policy assignments and a budget), its own unit tests in `tests/`, and no-create probes in `probes/` |
 | `terraform/environments/azure-network/` | A second root module with its own state, inside that resource group: one virtual network, two private subnets and a network security group, with unit tests in `tests/` and no-create probes in `probes/` |
 | `terraform/environments/azure-identity/` | A third root module with its own state, inside the same resource group: one managed identity for a pipeline, the Reader role on the resource group, and a federated credential that trusts one GitHub repository in one environment, with unit tests in `tests/` and a no-create probe in `probes/`. The repository is named the way GitHub starts the subject of its tokens (`github_subject_prefix`); the example file has the command that prints it |
+| `terraform/environments/azure-vm/` | A root module for one small Linux machine in the app subnet, with a first-boot file. **Never applied by the lab: a machine bills.** Checked with unit tests, a no-create probe, a check of the first-boot file and prices read from Azure's public price list. Its README says what was checked and what was not |
+| `terraform/environments/azure-desktop/` | A root module for a virtual desktop pool: a host pool, a desktop application group and a workspace, access for nobody by default, and session hosts behind `session_host_count = 0`. **The session hosts have never been built: they bill.** Its README says what was checked and what was not |
+| `terraform/environments/adopt/` | The Adopt guide's root module, with a state of its own: import blocks and a description of a VM that was built by hand, and (in `copy.tf.example`) a second server built from code to compare it with |
+| `scripts/adopt/` | The Adopt guide's helpers: `hand-built-vm.ps1` and `hand-built.sh` make a server nobody wrote down, `vm-report.ps1` and `server-report.sh` write down what is on it, `drift-check.sh` asks whether it still is as the code says |
 | `terraform/environments/azure-network/pipeline/` | Import blocks for the `azure-plan` workflow, kept outside the root module so the unit tests still run. `tests/tf-imports.sh` checks them |
 | `.github/workflows/` | `validate.yml` checks the code on every push and pull request. `stack.yml` does the same for what the App guide adds. `azure-plan.yml` signs in to Azure as the managed identity and plans the network layer; it starts only by hand and never applies |
 | `terraform/examples/vault-secrets/` | A small root module showing a Vault data source next to an ephemeral resource |
@@ -26,7 +30,11 @@ A self-paced Infrastructure as Code lab: Terraform builds Linux VMs on a Hyper-V
 
 `tests/tf-test.sh` runs `terraform test` in the Hyper-V root module. The test files mock every provider, so the tests need no Hyper-V host, no credentials and no state, and they create nothing: they run on any machine that has Terraform. The CI workflow runs them on every push and pull request, after `fmt` and `validate`.
 
-`tests/tf-test.sh azure`, `tests/tf-test.sh azure-network` and `tests/tf-test.sh azure-identity` do the same for the three Azure root modules. Those tests mock the `azurerm` provider, so they need no Azure account and no sign-in.
+`tests/tf-test.sh azure`, `tests/tf-test.sh azure-network`, `tests/tf-test.sh azure-identity`, `tests/tf-test.sh azure-vm` and `tests/tf-test.sh azure-desktop` do the same for the five Azure root modules. Those tests mock the `azurerm` provider, so they need no Azure account and no sign-in. A mocked test says what the code asks for. It does not say that Azure accepts it: for the two newest modules that has not been checked yet, and each README lists what has.
+
+`tests/az-commands.sh` checks the Azure PowerShell files under `terraform/environments/azure*/powershell/` against the real Az modules without signing in: every command exists, every parameter exists, and every fixed value is one the module accepts. `tests/first-boot.sh` checks the virtual machine's first-boot file against cloud-init's own schema.
+
+`tests/tf-test.sh adopt` covers the Adopt guide's root module. Its import blocks need a real host, so the tests stand in for the two imported resources and check what the code says about them: above all the adapter values that keep an apply from restarting the server.
 
 ## The Azure plan job
 
@@ -69,6 +77,20 @@ The VMs get their addresses from DHCP, and every rule between the tiers is built
 **Patching.** `playbooks/patch.yml` installs every update the system offers (`apt` with `upgrade: dist`, `dnf` with `state: latest`) and restarts a server only when the system says a restart is waiting. `-e patch_reboot=always` restarts every server it reaches and `-e patch_reboot=never` none. Each play handles one server at a time and asks whether it is well before it goes on; a server that is not ends the whole run. The Vault server is in none of the three groups on purpose: this play installs the latest of everything, and Vault is installed at one named version. `tests/patch-lab.sh` checks it against the running lab (5 checks; it restarts every server several times and takes about four minutes when no updates are waiting).
 
 **Without the lab.** `tests/stack-containers.sh` runs `stack.yml` and `release.yml` against four containers on the machine you are on: it needs Docker 28 or later and no VM. The containers run systemd, unprivileged, and get the lab's own `group_vars` through a link, so the roles run as they are. Only the firewall tasks are left out (`--skip-tags firewall`): a container has no firewall of its own worth testing, and the lab tests cover those. CI runs this test on every push, in the job `containers` of the workflow `stack`.
+
+## Taking over a server that exists
+
+The Adopt guide starts from a server nobody wrote down and ends with one that Terraform and Ansible both describe, without rebuilding it and without restarting it.
+
+`scripts/adopt/hand-built-vm.ps1` (on the Hyper-V host) makes a VM with plain Hyper-V commands, outside Terraform, and `scripts/adopt/hand-built.sh` gives it a history: a web server, an edited package file, a password file, an account, a job in root's own crontab, a firewall, and one kernel setting typed at a prompt that no file holds. `scripts/adopt/vm-report.ps1` and `scripts/adopt/server-report.sh` then write down what is there, from the platform's side and from the inside. Both only read.
+
+`terraform/environments/adopt/` has its own state, so nothing in it can plan a change to the lab's other VMs. `imports.tf` names the VM and its disk, `intranet.tf` describes them as they are, and `terraform plan` shows what an apply would change before anything is changed. With this provider a change inside `network_adaptors` shuts the server down and starts it again, even though the plan calls it "update in-place": `intranet.tf` states the adapter's values as Hyper-V holds them for that reason, and the unit tests fail if one of those lines goes. `prevent_destroy` guards the VM and the disk.
+
+`ansible/roles/intranet/` states what the report found, task by task, so that `ansible-playbook playbooks/intranet.yml --check --diff` reports no change for what is there already. Two tasks are tagged `decided-change` (the nightly job moves from root's crontab to a file, because Ansible's cron module only manages entries it marked itself). Two are tagged `found-later`: no report of files showed them, and a copy built from the role did. `copy.tf.example` builds that copy; `server-report.sh --compare` prints a report made for `diff`, and `playbooks/intranet-restore-drill.yml` brings the documents to the copy from the old server's own nightly backup, because data comes from a backup and not from code.
+
+`scripts/adopt/drift-check.sh` runs `terraform plan -detailed-exitcode` and `ansible-playbook --check --diff` and exits 0 (as the code says), 1 (something differs) or 2 (a check could not run).
+
+`tests/adopt-static.sh` checks the scripts without a host; CI runs it. `tests/adopt-lab.sh` checks all of it against the running lab (10 checks, about seven minutes). The inventory group `intranet` is not part of `linux`: the lab's other playbooks do not reach a server that was only just taken over.
 
 ## Vault
 

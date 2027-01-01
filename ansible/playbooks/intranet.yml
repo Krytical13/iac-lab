@@ -1,0 +1,14 @@
+---
+# playbooks/intranet.yml: the intranet web server that the Adopt guide takes
+# over. From ansible/:
+#
+#   ansible-playbook playbooks/intranet.yml --check --diff    what would change?
+#   ansible-playbook playbooks/intranet.yml                   make it so
+#
+# The group "intranet" is written by Terraform (environments/adopt) into
+# inventories/hyperv-lab/adopt-hosts.yml.
+- name: Intranet web server
+  hosts: intranet
+  become: true
+  roles:
+    - intranet

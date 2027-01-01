@@ -1,0 +1,12 @@
+server {
+    listen 80 default_server;
+    server_name {{ intranet_server_name }};
+    root {{ intranet_root }};
+    index index.html;
+
+    location /docs/ {
+        autoindex on;
+        auth_basic "Staff documents";
+        auth_basic_user_file /etc/nginx/intranet.htpasswd;
+    }
+}

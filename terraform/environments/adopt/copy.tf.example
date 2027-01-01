@@ -1,0 +1,36 @@
+# copy.tf: a second intranet server, built from code, to compare with the one
+# that was built by hand. Copy this file to copy.tf (the guide's sixth module):
+#
+#   cp copy.tf.example copy.tf && terraform apply
+#
+# It is built the way this lab builds servers (the hyperv-vm module: static
+# memory, the lab's folders, an adapter named eth0), not the way the old one
+# was clicked together. What has to match is the inside, and the guide checks
+# that with scripts/adopt/server-report.sh --compare.
+#
+# To remove the copy: delete copy.tf and run terraform apply. The plan then
+# names three things to destroy, all of them the copy's.
+module "intranet_copy" {
+  source      = "../../modules/hyperv-vm"
+  vm_name     = "intranet-02"
+  source_vhdx = "${var.vhdx_source_path}\\ubuntu-24.04-cloudimg-amd64.vhdx"
+  seed_iso    = "${var.seed_path}\\intranet-02-seed.iso"
+  memory_mb   = 1024
+  switch_name = var.switch_name
+  vhd_path    = var.vhd_path
+  vm_path     = var.vm_path
+}
+
+# A file of its own, so that it goes away with the copy. Ansible reads every
+# file in the inventory directory: the copy joins the same group.
+resource "local_file" "adopt_copy_inventory" {
+  content = templatefile("${path.module}/adopt-hosts.yml.tftpl", {
+    group = "intranet"
+    hosts = module.intranet_copy.ip != null ? { (module.intranet_copy.name) = module.intranet_copy.ip } : {}
+    note  = "the copy built from code"
+  })
+  # A path relative to this folder: the state then holds the same value whichever
+  # way you reached the folder (a link, another checkout), and a plan stays quiet.
+  filename        = "${path.module}/../../../ansible/inventories/hyperv-lab/adopt-copy-hosts.yml"
+  file_permission = "0644"
+}

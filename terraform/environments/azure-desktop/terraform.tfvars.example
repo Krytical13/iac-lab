@@ -1,0 +1,20 @@
+# Copy to terraform.tfvars and put in your own values. Git ignores terraform.tfvars.
+
+# From: az account show --query id --output tsv
+subscription_id = "00000000-0000-0000-0000-000000000000"
+
+# Optional. Defaults shown.
+# resource_group_name    = "rg-iac-lab"
+# host_pool_name         = "hp-iac-lab"
+# application_group_name = "dag-iac-lab"
+# workspace_name         = "ws-iac-lab"
+# max_sessions           = 4
+
+# Who may start the desktop: object ids of users or groups in your directory.
+# Empty means nobody, which is the default. Each id becomes one role assignment
+# on the application group.
+# desktop_user_object_ids = ["00000000-0000-0000-0000-000000000000"]
+
+# Session hosts are Windows machines and they bill for every hour they exist.
+# The lab has never built one: see the README before you change this line.
+# session_host_count = 0

@@ -6,6 +6,7 @@
 #   tests/tf-validate.sh azure-identity   the Azure identity layer
 #   tests/tf-validate.sh azure-vm         the Azure virtual machine (never applied)
 #   tests/tf-validate.sh azure-desktop    the Azure virtual desktop pool
+#   tests/tf-validate.sh adopt            the Adopt guide (a hand-built server, taken over)
 set -u
 env="${1:-hyperv}"
 cd "$(dirname "$0")/.."

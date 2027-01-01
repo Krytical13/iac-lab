@@ -1,0 +1,17 @@
+---
+# Written by Terraform (terraform/environments/adopt): ${note}.
+# Do not edit by hand; re-run terraform apply.
+# The group is NOT part of "linux": no other playbook of this lab applies to
+# these servers until you decide that it should.
+all:
+  children:
+    ${group}:
+      hosts:%{ if length(hosts) == 0 } {}%{ endif }
+%{ for name, ip in hosts ~}
+        ${name}:
+          ansible_host: ${ip}
+%{ endfor ~}
+      vars:
+        ansible_user: sysadmin
+        ansible_ssh_private_key_file: ~/.ssh/lab_key
+        ansible_python_interpreter: /usr/bin/python3

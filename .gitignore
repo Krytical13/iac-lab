@@ -39,3 +39,10 @@ ansible/.ansible/
 # the init output, snapshots) and the learner's own SSH CA settings
 vault/local/
 ansible/inventories/hyperv-lab/group_vars/linux/ssh_ca.yml
+
+# Adopt guide: the inventory of the hand-built server (typed by hand, later written
+# by Terraform) and the reports of what was found on it
+ansible/inventories/hyperv-lab/adopt-hosts.yml
+ansible/inventories/hyperv-lab/adopt-copy-hosts.yml
+terraform/environments/adopt/copy.tf
+reports/

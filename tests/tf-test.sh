@@ -6,6 +6,7 @@
 #   tests/tf-test.sh azure-identity   the Azure identity layer
 #   tests/tf-test.sh azure-vm         the Azure virtual machine (never applied)
 #   tests/tf-test.sh azure-desktop    the Azure virtual desktop pool
+#   tests/tf-test.sh adopt            the Adopt guide (a hand-built server, taken over)
 # Every provider is mocked in the test files, so this needs no Hyper-V host,
 # no Azure account, no credentials and no state, and it creates nothing.
 set -u
