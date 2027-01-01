@@ -4,6 +4,8 @@
 #   tests/tf-validate.sh azure            the Azure guardrails
 #   tests/tf-validate.sh azure-network    the Azure network layer
 #   tests/tf-validate.sh azure-identity   the Azure identity layer
+#   tests/tf-validate.sh azure-vm         the Azure virtual machine (never applied)
+#   tests/tf-validate.sh azure-desktop    the Azure virtual desktop pool
 set -u
 env="${1:-hyperv}"
 cd "$(dirname "$0")/.."

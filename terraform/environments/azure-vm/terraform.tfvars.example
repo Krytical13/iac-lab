@@ -1,0 +1,16 @@
+# Copy to terraform.tfvars and put in your own values. Git ignores terraform.tfvars.
+
+# From: az account show --query id --output tsv
+subscription_id = "00000000-0000-0000-0000-000000000000"
+
+# The PUBLIC half of your key, one line: cat ~/.ssh/lab_key.pub
+admin_ssh_public_key = "ssh-ed25519 AAAA... you@example"
+
+# Optional. Defaults shown.
+# resource_group_name = "rg-iac-lab"
+# vnet_name           = "vnet-iac-lab"
+# subnet_name         = "snet-app"
+# vm_name             = "vm-iac-lab-01"
+# vm_size             = "Standard_B2ats_v2"
+# admin_username      = "sysadmin"
+# image_version       = "latest"

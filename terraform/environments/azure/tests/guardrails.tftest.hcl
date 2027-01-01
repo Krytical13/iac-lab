@@ -64,6 +64,50 @@ run "type_policy_passes_the_list_through" {
     ])
     error_message = "No Compute type may be on the default list: VMs and disks bill."
   }
+
+  assert {
+    condition     = length(output.billed_resource_types) == 0
+    error_message = "With the defaults, no type that bills may be let in."
+  }
+}
+
+# The one way a type that bills gets past the policy: a second list with a name
+# that says what it costs. Its types are added to the free ones.
+run "billed_types_are_added_only_when_named" {
+  command = apply
+
+  variables {
+    billed_resource_types = ["Microsoft.Compute/virtualMachines", "Microsoft.Compute/disks"]
+  }
+
+  assert {
+    condition = (
+      tolist(jsondecode(azurerm_resource_group_policy_assignment.allowed_resource_types.parameters).listOfResourceTypesAllowed.value)
+      == concat(var.allowed_resource_types, var.billed_resource_types)
+    )
+    error_message = "The policy parameter must be the free types followed by the billed types that were named."
+  }
+
+  assert {
+    condition     = output.billed_resource_types == var.billed_resource_types && length(output.billed_resource_types) == 2
+    error_message = "The output must show every billed type the policy lets in, so a plan prints it."
+  }
+}
+
+run "a_type_named_twice_is_sent_once" {
+  command = apply
+
+  variables {
+    billed_resource_types = ["Microsoft.Network/virtualNetworks", "Microsoft.Compute/disks"]
+  }
+
+  assert {
+    condition = (
+      length(jsondecode(azurerm_resource_group_policy_assignment.allowed_resource_types.parameters).listOfResourceTypesAllowed.value)
+      == length(var.allowed_resource_types) + 1
+    )
+    error_message = "A type that is on both lists must reach the policy once."
+  }
 }
 
 run "location_policy_defaults_to_the_lab_region" {

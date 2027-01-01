@@ -93,6 +93,53 @@ jobs:
         working-directory: terraform/environments/azure-identity
         run: terraform test
 
+      # The virtual machine layer is never applied by the lab: a machine bills.
+      # Its code is checked here as far as a check without an account goes.
+      - name: terraform init (azure-vm)
+        working-directory: terraform/environments/azure-vm
+        run: terraform init -backend=false -input=false
+
+      - name: terraform validate (azure-vm)
+        working-directory: terraform/environments/azure-vm
+        run: terraform validate
+
+      - name: terraform test (azure-vm)
+        working-directory: terraform/environments/azure-vm
+        run: terraform test
+
+      # cloud-init's own schema check of the machine's first-boot file.
+      - name: first-boot file (azure-vm)
+        run: tests/first-boot.sh
+
+      # The virtual desktop layer: three free service objects, and session
+      # hosts behind a count that is 0.
+      - name: terraform init (azure-desktop)
+        working-directory: terraform/environments/azure-desktop
+        run: terraform init -backend=false -input=false
+
+      - name: terraform validate (azure-desktop)
+        working-directory: terraform/environments/azure-desktop
+        run: terraform validate
+
+      - name: terraform test (azure-desktop)
+        working-directory: terraform/environments/azure-desktop
+        run: terraform test
+
+      # The Azure PowerShell files are checked against the real Az modules:
+      # every command, parameter name and fixed value. No sign-in. The versions
+      # are pinned so a new module release cannot change the result unseen.
+      - name: save the Az modules
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP/azmodules" | Out-Null
+          Save-Module -Name Az.DesktopVirtualization -RequiredVersion 6.0.0 -Path "$env:RUNNER_TEMP/azmodules" -Repository PSGallery -Force
+          Save-Module -Name Az.Compute -RequiredVersion 11.12.0 -Path "$env:RUNNER_TEMP/azmodules" -Repository PSGallery -Force
+          Save-Module -Name Az.Resources -RequiredVersion 10.2.3 -Path "$env:RUNNER_TEMP/azmodules" -Repository PSGallery -Force
+
+      - name: tests/az-commands.sh
+        run: AZ_MODULE_PATH="$RUNNER_TEMP/azmodules" tests/az-commands.sh
+
   ansible:
     name: ansible lint + syntax
     runs-on: ubuntu-latest

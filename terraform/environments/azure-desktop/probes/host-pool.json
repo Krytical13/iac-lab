@@ -1,0 +1,21 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "Probe for the lab guardrails, from the virtual desktop layer. A host pool is a service object with no machine in it. The 'allowed resource types' policy refuses it until Microsoft.DesktopVirtualization/hostPools is put on the allowed list, and lets it through after. Use it with 'az deployment group validate' only: validation checks the request and creates nothing."
+  },
+  "resources": [
+    {
+      "type": "Microsoft.DesktopVirtualization/hostPools",
+      "apiVersion": "2024-04-03",
+      "name": "hp-guardrail-probe",
+      "location": "[resourceGroup().location]",
+      "properties": {
+        "hostPoolType": "Pooled",
+        "loadBalancerType": "BreadthFirst",
+        "preferredAppGroupType": "Desktop",
+        "maxSessionLimit": 4
+      }
+    }
+  ]
+}

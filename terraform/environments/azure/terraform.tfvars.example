@@ -10,3 +10,6 @@ alert_emails = ["you@example.com"]
 # location            = "eastus"
 # resource_group_name = "rg-iac-lab"
 # budget_amount       = 1
+
+# Types that bill. Leave this out unless you have decided to pay for them.
+# billed_resource_types = []

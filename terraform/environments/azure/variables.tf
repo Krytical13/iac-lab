@@ -50,6 +50,20 @@ variable "allowed_resource_types" {
   }
 }
 
+variable "billed_resource_types" {
+  description = "Resource types that BILL and that you let in anyway. Empty by default. Every type named here is added to the policy's list, so each one is a decision to pay: a virtual machine also needs its disk and its network card."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for t in var.billed_resource_types :
+      can(regex("^[A-Za-z]+\\.[A-Za-z]+(/[A-Za-z]+)+$", t))
+    ])
+    error_message = "billed_resource_types takes resource types in the form Microsoft.Compute/virtualMachines."
+  }
+}
+
 variable "policy_effect" {
   description = "What both policies do with a resource that breaks the rule. Audit only records it, Deny refuses it."
   type        = string

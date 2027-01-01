@@ -13,6 +13,10 @@ locals {
   policy_allowed_locations      = "/providers/Microsoft.Authorization/policyDefinitions/e56962a6-4747-49cd-b67b-bf8b01975c4c"
 
   allowed_locations = length(var.allowed_locations) > 0 ? var.allowed_locations : [var.location]
+
+  # What the type policy lets in: the free types, then the billed ones somebody
+  # named on purpose. distinct drops a type that is on both lists.
+  policy_resource_types = distinct(concat(var.allowed_resource_types, var.billed_resource_types))
 }
 
 resource "azurerm_resource_group" "lab" {
@@ -28,7 +32,7 @@ resource "azurerm_resource_group_policy_assignment" "allowed_resource_types" {
   policy_definition_id = local.policy_allowed_resource_types
 
   parameters = jsonencode({
-    listOfResourceTypesAllowed = { value = var.allowed_resource_types }
+    listOfResourceTypesAllowed = { value = local.policy_resource_types }
     effect                     = { value = var.policy_effect }
   })
 }
