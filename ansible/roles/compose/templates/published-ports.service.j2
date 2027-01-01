@@ -9,9 +9,17 @@ Before=docker.service
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/published-ports
+# "systemctl reload published-ports" runs the script again: that is how the
+# role puts a changed rule in place. Do not use "restart" for it: Docker
+# requires this unit (see below), and systemd restarts Docker with it.
+ExecReload=/usr/local/sbin/published-ports
 # The unit counts as "active" after the script has run, so systemctl status
 # shows whether the rule was put in place.
 RemainAfterExit=true
 
 [Install]
 WantedBy=multi-user.target
+# Docker requires this unit: if the script fails, Docker is not started, and a
+# port that nobody could limit is not published at all. Without this line a
+# failed script would leave the port open to everyone after a reboot.
+RequiredBy=docker.service

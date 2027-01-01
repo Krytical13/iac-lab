@@ -6,9 +6,10 @@
 #
 # On the server:
 #   /opt/visits-compose/compose.yaml     the project: two services, one volume
-#   /opt/visits-compose/app.env, db.env  settings, with the database password
+#   /opt/visits-compose/app.env, db.env  settings, with the database passwords
 #   /opt/visits-compose/app/             what the app's image is built from
-#   /opt/visits-compose/initdb/          the SQL that makes the table, run once
+#   /opt/visits-compose/initdb/          the SQL that makes the app's login and
+#                                        the table, run once
 - name: Stop early if Docker or its Compose plugin is missing
   ansible.builtin.command: docker compose version --short
   register: compose_plugin
@@ -71,7 +72,7 @@
         mode: "0644"
         directory_mode: "0755"
 
-    - name: Copy the SQL that makes the table
+    - name: Copy the SQL that makes the login and the table
       ansible.builtin.copy:
         src: initdb/
         dest: "{{ compose_dir }}/initdb/"
@@ -79,7 +80,7 @@
         group: root
         mode: "0644"
 
-    # Both files hold the password: root's alone, and no_log keeps a run with
+    # Both files hold a password: root's alone, and no_log keeps a run with
     # --diff from printing them.
     - name: Write the two settings files
       ansible.builtin.template:

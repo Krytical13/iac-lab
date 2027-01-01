@@ -106,9 +106,15 @@ ask() { # sets code and body
   body=$(curl -s -m 5 -w '\n%{http_code}' --cacert "$tmp/site.crt" --resolve "lab.example:443:$web_ip" https://lab.example/)
   code=${body##*$'\n'}; body=${body%$'\n'*}
 }
-count() { echo "$body" | sed -n 's/^visits: //p'; }
+# The number on the page's "visits:" line. It is checked to be digits and
+# nothing else before anything counts with it: text from a page must never
+# reach shell arithmetic unchecked. Sets n; call it in this shell, not in $( ).
+count() {
+  n=$(echo "$body" | sed -n 's/^visits: //p')
+  case "$n" in ''|*[!0-9]*) die "the page's 'visits:' line is not a number: '$n'" ;; esac
+}
 ask; [ "$code" = 200 ] || die "the site answered '$code', not 200: $body"
-first=$(count); seen=""; asked=0
+count; first=$n; seen=""; asked=0
 # nginx takes turns between the app servers, but each of its worker processes
 # takes turns by itself, and it starts one worker per CPU. A container sees
 # every CPU of the machine it runs on, so on a large machine the first requests
@@ -119,7 +125,7 @@ all_seen() { local a; for a in $apps; do echo "$seen" | grep -qw "$a" || return 
 while [ "$asked" -lt $((2 * workers)) ] && ! all_seen; do
   ask; asked=$((asked + 1)); seen="$seen $(echo "$body" | sed -n 's/^server: //p')"
 done
-last=$(count)
+count; last=$n
 all_seen || die "not every app server answered: $asked requests, answered by: $(echo "$seen" | xargs -n1 | sort | uniq -c | awk '{printf "%s%s (%s)", sep, $2, $1; sep=", "}')"
 [ "$last" -eq $((first + asked)) ] || die "$asked more requests took the count from $first to $last, not to $((first + asked))"
 ok "https://lab.example answers through $web; both app servers answer; $asked requests took the count from $first to $last"

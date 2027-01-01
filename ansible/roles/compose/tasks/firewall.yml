@@ -4,6 +4,25 @@
 # shows this by hand, in its Docker module). The rule lives in a small script,
 # and a systemd unit runs the script at every boot, because iptables rules are
 # gone after a restart of the server.
+# These three values are written into a script that runs as root. Each has to
+# be what its name says before that happens. iptables is not that strict: where
+# a network belongs it also takes a name and looks it up, so a typing mistake
+# can become a rule about some other address. And a value with a line break in
+# it would split a line of the script. \Z is the very end of the value: $ would
+# also match in front of a line break at the end.
+- name: Stop early on a value that does not belong in a firewall rule
+  ansible.builtin.assert:
+    that:
+      - compose_allowed_from | string is match('^[0-9]{1,3}(\\.[0-9]{1,3}){3}/([0-9]|[12][0-9]|3[0-2])\\Z')
+      - compose_interface | string is match('^[A-Za-z0-9_.-]{1,15}\\Z')
+      - compose_port | string is match('^[0-9]{1,5}\\Z')
+    fail_msg: >-
+      compose_allowed_from has to be one IPv4 network such as 192.168.1.0/24,
+      compose_interface the name of an interface and compose_port a number.
+      They are "{{ compose_allowed_from }}", "{{ compose_interface }}" and
+      "{{ compose_port }}".
+    quiet: true
+
 - name: Install the script that writes the rule
   ansible.builtin.template:
     src: published-ports.sh.j2
@@ -22,11 +41,13 @@
     mode: "0644"
   register: compose_rule_unit
 
-# restarted runs the script again, which is how a changed rule takes effect.
-# On a run that changed nothing, started leaves it alone.
+# reloaded runs the script again (the unit's ExecReload), which is how a
+# changed rule takes effect; a unit that is not running yet is started. On a
+# run that changed nothing, started leaves it alone. Not restarted: Docker
+# requires this unit, and a restart of it would restart Docker as well.
 - name: Put the rule in place, now and at every boot
   ansible.builtin.systemd:
     name: published-ports
     enabled: true
     daemon_reload: "{{ compose_rule_unit is changed }}"
-    state: "{{ 'restarted' if (compose_rule_script is changed or compose_rule_unit is changed) else 'started' }}"
+    state: "{{ 'reloaded' if (compose_rule_script is changed or compose_rule_unit is changed) else 'started' }}"

@@ -36,11 +36,15 @@ compose_interface: "{{ ansible_facts['default_ipv4']['interface'] }}"
 compose_db_image: "postgres:17.12@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57"
 compose_app_base_image: "ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09"
 
-# The database inside the project. The password is the same encrypted value the
-# db role uses (inventories/hyperv-lab/group_vars/linux/vault_app.yml).
+# The database inside the project, and the login the app uses. That login owns
+# the one table and nothing else. The database's administrator ("postgres") is
+# another login, with a password the app never sees. Both passwords are this
+# project's own: the stack on the four servers has another
+# (inventories/hyperv-lab/group_vars/linux/vault_compose.yml).
 compose_db_name: visits
 compose_db_user: visits
-compose_db_password: "{{ vault_visits_db_password }}"
+compose_db_password: "{{ vault_compose_db_password }}"
+compose_db_admin_password: "{{ vault_compose_db_admin_password }}"
 
 # How long the play waits for both containers to report "healthy".
 compose_wait_seconds: 120

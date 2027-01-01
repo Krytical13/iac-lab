@@ -6,7 +6,9 @@
 #   1. playbooks/compose.yml twice; the second recap shows changed=0 failed=0
 #   2. both containers report "healthy"; the page answers on the published port,
 #      names the container as its server, and the count rises by one per request
-#   3. the two files with the database password are root's alone
+#   3. the two files with the database passwords are root's alone; the app's login
+#      is not the database's administrator, and the app's file does not hold the
+#      administrator's password
 #   4. the database is not published: its port does not answer from outside the host
 #   5. the project taken away (compose_state=absent) stops the page; brought back,
 #      the count goes on where it was: the data is in the volume
@@ -14,11 +16,14 @@
 #      role's rule is what decides: with a network the control node is not in
 #      (compose_allowed_from=192.0.2.0/24) the port stops answering, with the lab
 #      network it answers again, and the chain holds one rule, not two
-#   7. after a reboot the containers, the count and the rule are back by themselves
-#   8. release 2 replaces the container and the page says so; release 3 cannot read
+#   7. the rule fails safe: a value that is not a network is refused by the role,
+#      a rule that iptables refuses leaves the rule from before in place, and
+#      Docker does not start unless the unit that writes the rule succeeded
+#   8. after a reboot the containers, the count and the rule are back by themselves
+#   9. release 2 replaces the container and the page says so; release 3 cannot read
 #      the table, so the play fails at the wait; the release from before is put back
 #
-# tests/compose-lab.sh --no-reboot   skips check 7.
+# tests/compose-lab.sh --no-reboot   skips check 8.
 # The project is left running, on the release it had at the start.
 set -uo pipefail
 cd "$(dirname "$0")/../ansible" || exit 2
@@ -97,7 +102,13 @@ for f in app.env db.env; do
   perms=$(sshq "$host" "sudo stat -c '%U:%G %a' /opt/visits-compose/$f")
   [ "$perms" = "root:root 600" ] || die "/opt/visits-compose/$f is '$perms' (expected root:root 600): it holds the database password"
 done
-ok "the two files with the database password are root's alone"
+# The app logs in as "visits". The database's administrator is another login
+# with another password, and that password is in the database's file only.
+super=$(sshq "$host" "sudo docker exec visits-db-1 psql -U postgres -d visits -Atc \"select rolsuper from pg_roles where rolname = 'visits'\"" 2>&1)
+[ "$super" = f ] || die "the app's login 'visits' must exist and must not be the administrator (asked as postgres for rolsuper, got: '$super')"
+shared=$(sshq "$host" "sudo sh -c 'p=\$(sed -n s/^POSTGRES_PASSWORD=//p /opt/visits-compose/db.env); [ -n \"\$p\" ] && grep -cF -- \"\$p\" /opt/visits-compose/app.env'")
+[ "$shared" = 0 ] || die "app.env holds the administrator's password (or db.env has no POSTGRES_PASSWORD line): '$shared'"
+ok "the two files with the database passwords are root's alone; the app's login is not the administrator and does not know its password"
 
 # 4. the database is not published
 if timeout 3 bash -c "</dev/tcp/$ip/5432" 2>/dev/null; then die "port 5432 on $host answers from the control node: the database container is published"; fi
@@ -127,7 +138,27 @@ rules=$(sshq "$host" "sudo iptables -S PUBLISHED-PORTS" | grep -c -- '-j DROP')
 sshq "$host" "sudo iptables -C DOCKER-USER -j PUBLISHED-PORTS" 2>/dev/null || die "DOCKER-USER does not send packets through PUBLISHED-PORTS"
 ok "ufw has no rule for $port; the role's rule decides who gets an answer, and a change leaves one rule, not two"
 
-# 7. a reboot
+# 7. the rule fails safe
+rule_before=$(sshq "$host" "sudo iptables -S PUBLISHED-PORTS")
+if play "$tmp/fw-bad.log" playbooks/compose.yml --tags firewall -e compose_allowed_from=not-a-network; then die "compose_allowed_from=not-a-network was accepted"; fi
+[ "$(sshq "$host" "sudo iptables -S PUBLISHED-PORTS")" = "$rule_before" ] || die "a refused value changed the rule: $(sshq "$host" "sudo iptables -S PUBLISHED-PORTS" | xargs)"
+# A network with a line break after it, which is what "compose_allowed_from: |"
+# in a YAML file gives: the line break would split a line of the script.
+script_before=$(sshq "$host" "sudo sha256sum /usr/local/sbin/published-ports")
+if play "$tmp/fw-bad2.log" playbooks/compose.yml --tags firewall -e '{"compose_allowed_from": "192.168.1.0/24\n"}'; then die "a network followed by a line break was accepted"; fi
+[ "$(sshq "$host" "sudo sha256sum /usr/local/sbin/published-ports")" = "$script_before" ] || die "a refused value was written into the script"
+# The script itself, with a rule iptables cannot accept (no network has a /99):
+# it has to end with an error and leave the chain as it was. Not a made-up
+# name here: iptables looks a name up in DNS, and a resolver that answers for
+# every name turns it into a rule for some other address.
+rc=$(sshq "$host" "sudo sh -c 'sed \"s|! -s [^ ]*|! -s 192.0.2.0/99|\" /usr/local/sbin/published-ports > /root/published-ports.broken; sh /root/published-ports.broken >/dev/null 2>&1; echo \$?; rm -f /root/published-ports.broken'")
+[ "$rc" != 0 ] || die "the script with a rule iptables cannot accept ended without an error"
+[ "$(sshq "$host" "sudo iptables -S PUBLISHED-PORTS")" = "$rule_before" ] || die "a rule that iptables refused emptied the chain: $(sshq "$host" "sudo iptables -S PUBLISHED-PORTS" | xargs)"
+sshq "$host" "systemctl show docker.service -p Requires" | grep -qw published-ports.service || die "docker.service does not require published-ports.service: Docker would start, and publish the port, without the rule"
+ask /; [ "$code" = 200 ] || die "$url answered '$code' after the fail-safe checks"
+ok "a value that is not a network is refused; a rule iptables refuses leaves the old rule in place; Docker requires the unit that writes the rule"
+
+# 8. a reboot
 if [ "$mode" != "--no-reboot" ]; then
   ask /; before=$(count)
   ansible "$host" -b -m ansible.builtin.reboot >"$tmp/reboot.log" 2>&1 || { tail -15 "$tmp/reboot.log"; die "could not reboot $host"; }
@@ -139,7 +170,7 @@ if [ "$mode" != "--no-reboot" ]; then
   ok "after a reboot: the containers, the count ($((before + 1))) and the firewall rule came back by themselves"
 fi
 
-# 8. a release replaces the container; a bad one fails at the wait
+# 9. a release replaces the container; a bad one fails at the wait
 other=$(( start_release == 2 ? 1 : 2 ))
 play "$tmp/rel.log" playbooks/compose.yml -e "compose_release=$other" || { tail -30 "$tmp/rel.log"; die "compose.yml -e compose_release=$other"; }
 ask /

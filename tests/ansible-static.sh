@@ -92,7 +92,9 @@ else
   # the comment beside the commit names.
   pins=$(awk '$1=="-" && $2=="name:" {u=$3; n=$3; sub(/.*\//,"",n); sub(/\.git$/,"",n)} $1=="src:" {u=$2} $1=="version:" {c=$2; gsub(/"/,"",c); print u, n, c, ($3=="#" ? $4 : "-")}' requirements-git.yml)
   while read -r name kind ver; do
-    read -r _ _ commit rel < <(echo "$pins" | awk -v n="$name" '$2==n'; echo)
+    # The first line of $pins with this name, or an empty line. No pipe here: a
+    # reader that stops after one line leaves the writer with nobody to write to.
+    read -r _ _ commit rel <<<"$(awk -v n="$name" '$2==n {print; exit}' <<<"$pins")"
     if [ -z "$commit" ]; then
       echo "FAIL: $name is in requirements.yml and not in requirements-git.yml"; fail=1
     elif ! [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$rel" =~ ^[0-9.]+$ ]]; then
