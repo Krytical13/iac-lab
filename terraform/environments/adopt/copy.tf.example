@@ -34,3 +34,8 @@ resource "local_file" "adopt_copy_inventory" {
   filename        = "${path.module}/../../../ansible/inventories/hyperv-lab/adopt-copy-hosts.yml"
   file_permission = "0644"
 }
+
+output "intranet_copy_ip" {
+  description = "The copy's address (null until it reports one)"
+  value       = module.intranet_copy.ip
+}

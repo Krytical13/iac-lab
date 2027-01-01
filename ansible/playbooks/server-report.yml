@@ -1,0 +1,42 @@
+---
+# playbooks/server-report.yml: run scripts/adopt/server-report.sh on servers
+# and keep what it prints in reports/<server>.txt at the top of the repo
+# (git ignores that directory). The script only reads. From ansible/:
+#
+#   ansible-playbook playbooks/server-report.yml                          the group intranet
+#   ansible-playbook playbooks/server-report.yml -e report_hosts=linux    another group or server
+#   ansible-playbook playbooks/server-report.yml -e report_compare=true   the form made for diff
+#
+# A report names accounts, firewall rules and scheduled jobs. The files are
+# written for you alone (mode 0600): treat them like notes about the server,
+# not like something to post.
+- name: Write down what is on a server
+  hosts: "{{ report_hosts | default('intranet') }}"
+  gather_facts: false
+  become: true
+  vars:
+    report_dir: "{{ playbook_dir }}/../../reports"
+  tasks:
+    - name: Run the report
+      ansible.builtin.script:
+        cmd: "../../scripts/adopt/server-report.sh {{ '--compare' if (report_compare | default(false) | bool) else '' }}"
+      register: report_run
+      changed_when: false
+
+    - name: Make the directory for the reports on this machine
+      ansible.builtin.file:
+        path: "{{ report_dir }}"
+        state: directory
+        mode: "0700"
+      delegate_to: localhost
+      become: false
+      run_once: true
+
+    # The script ran on a terminal, so its lines end in CR LF. diff wants LF.
+    - name: Keep the report
+      ansible.builtin.copy:
+        content: "{{ report_run.stdout | replace('\r\n', '\n') }}"
+        dest: "{{ report_dir }}/{{ inventory_hostname }}.txt"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
