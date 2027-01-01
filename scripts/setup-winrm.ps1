@@ -5,7 +5,7 @@
 .DESCRIPTION
   Run once, as Administrator, on the Hyper-V host (safe to run again):
 
-    powershell -ExecutionPolicy Bypass -File .\setup-winrm.ps1 -ImageRoot D:\HyperV
+    powershell -ExecutionPolicy Bypass -File .\setup-winrm.ps1 -ImageRoot C:\HyperV
 
   1. Enable-PSRemoting: WinRM service and its firewall rules. If the host had no
      HTTP listener before, the one Enable-PSRemoting adds is removed again: this
