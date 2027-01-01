@@ -1,0 +1,24 @@
+---
+# roles/patch/tasks/Debian.yml — updates on the Debian family (Ubuntu).
+# upgrade: dist is "apt-get dist-upgrade": it may install a package that was not
+# there before, which a new kernel always is. A plain "upgrade" would hold every
+# new kernel back. autoremove then takes away what nothing needs any more, old
+# kernels included, so /boot does not fill up over the years.
+- name: Install every waiting update (apt)
+  ansible.builtin.apt:
+    update_cache: true
+    upgrade: dist
+    autoremove: true
+    lock_timeout: "{{ patch_lock_timeout }}"
+  tags: [updates]
+
+# A package that wants a restart leaves this file behind. It is there whoever
+# installed the package: this play, or the baseline's daily update job.
+- name: Ask whether a restart is waiting (the file /var/run/reboot-required)
+  ansible.builtin.stat:
+    path: /var/run/reboot-required
+  register: patch_reboot_file
+
+- name: Note the answer
+  ansible.builtin.set_fact:
+    patch_reboot_waiting: "{{ patch_reboot_file.stat.exists }}"

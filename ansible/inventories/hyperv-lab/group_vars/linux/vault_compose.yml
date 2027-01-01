@@ -1,0 +1,25 @@
+---
+# inventories/hyperv-lab/group_vars/linux/vault_compose.yml — the two database
+# passwords of the Compose project (the compose role): the one the app logs in
+# with, and the one of the database's administrator. They are this project's
+# own: the stack on the four servers uses vault_app.yml.
+# LAB values, encrypted with the same public lab password as vault.yml next to
+# this file ("labpassword", printed in the guide): they show the mechanism and
+# protect nothing. Replace each with:
+#   ansible-vault encrypt_string '<a new password>' --name <the variable's name>
+# Letters, digits and dashes only: the values are written into files that Docker
+# Compose reads, where $ and # have a meaning.
+vault_compose_db_password: !vault |
+          $ANSIBLE_VAULT;1.1;AES256
+          62636638646630663136323531666366613865333532633737643231643331626639346661333134
+          3761643566323162336235383936616138393632643665380a633536313930653866613338373666
+          33643364336231306432343064643264333062353938316264636431343164303338626439636235
+          3536343430343966320a663135623661353166306635656238373164663538623332653661363736
+          34343162383535656536353161373232333336633937653336383866366663306439
+vault_compose_db_admin_password: !vault |
+          $ANSIBLE_VAULT;1.1;AES256
+          30393330353635353665356466363634346538393337653361333539623662646532633062653265
+          6166363236363661393937623565643665623163343234610a346639656264653335333632303963
+          66386332613233366438393164396630653062366433383865326337323637303935353966323562
+          3431383663323034330a346465663833396335306566656461336436376239646436643833396337
+          61333961353837343133636639306465633761313036353633633736373736666137

@@ -1,0 +1,19 @@
+---
+# roles/patch/defaults/main.yml — every setting of the patch role, with the
+# value the lab uses. Override one for a run with -e.
+
+# When a server is restarted after its updates:
+#   when_needed  only if the system itself says a restart is waiting (the default)
+#   always       every server, whether it asks for one or not
+#   never        install the updates and leave every restart for later
+patch_reboot: when_needed
+
+# How long to wait for a restarted server to answer SSH again, in seconds.
+patch_reboot_timeout: 600
+
+# How long to wait for the package manager when something else is using it, in
+# seconds. The baseline's own daily update job is the usual something else.
+patch_lock_timeout: 300
+
+# Set by the role's tasks. Not something to set by hand.
+patch_reboot_waiting: false

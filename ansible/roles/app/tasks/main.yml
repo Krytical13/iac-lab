@@ -106,11 +106,15 @@
 # rules back. ufw has no module that lists rules, so the first task runs
 # "ufw status" (it changes nothing, hence check_mode: false and changed_when:
 # false) and the second deletes every rule for this port from another address.
+# The tag is the one the playbooks give the base role's firewall tasks, so that
+# --skip-tags firewall leaves out all of them (tests/stack-containers.sh does:
+# a container has no ufw).
 - name: Read the firewall's rules
   ansible.builtin.command: ufw status
   register: app_firewall
   changed_when: false
   check_mode: false
+  tags: [firewall]
 
 - name: Close the app's port to addresses that are no longer a web server
   community.general.ufw:
@@ -124,3 +128,4 @@
        | regex_findall('(?m)^' ~ app_port ~ '/tcp\s+ALLOW\s+(\S+)')
        | map('regex_replace', '^Anywhere$', 'any')
        | difference(app_client_addresses) }}
+  tags: [firewall]

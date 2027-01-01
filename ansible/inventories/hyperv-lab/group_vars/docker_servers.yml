@@ -13,5 +13,7 @@ base_sysctl_overrides:
 
 # Nothing to add to the firewall for Docker itself: Docker writes its own
 # iptables rules AHEAD of ufw, so a published port (-p) is reachable whether
-# ufw allows it or not. Module 08 shows this and the DOCKER-USER chain.
+# ufw allows it or not. Module 08 of the Ansible guide shows this and the
+# DOCKER-USER chain by hand; the compose role (App guide) writes its rule there
+# itself, for the one port its containers publish.
 extra_firewall_rules: []

@@ -11,7 +11,10 @@
 #   5. the App guide's two groups (groups-app.yml.example), appended to a copy of
 #      the inventory, parse and give the web server its ports
 #   6. the app's releases (roles/app/files/releases/) compile as Python
-#   7. ansible-lint is clean (profile from ansible/.ansible-lint)
+#   7. the container test's inventory (tests/stack-containers/hosts.yml) gives
+#      each group a host and sees the lab's group_vars
+#   8. every container image the project uses is named by tag and digest
+#   9. ansible-lint is clean (profile from ansible/.ansible-lint)
 # Needs ansible-core, ansible-lint (pipx install ansible-lint) and git. When the
 # Terraform-written hosts.yml is absent (CI, a fresh fork) the example file
 # stands in for it.
@@ -28,6 +31,13 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 step() { printf '\n== %s\n' "$*"; }
+# defined VALUE: what the debug module printed for a variable is a value, and
+# not its way of saying that there is none. Older ansible-core prints
+# "VARIABLE IS NOT DEFINED!", newer prints "<< error 1 - 'name' is undefined >>".
+defined() {
+  case "$1" in ''|'VARIABLE IS NOT DEFINED!'|'<< error'*) return 1 ;; esac
+  return 0
+}
 
 # ansible.cfg names .vault_pass; ansible-core 2.20+ refuses to run anything when
 # that file is missing. The lab password is public, so a stand-in is harmless.
@@ -82,7 +92,9 @@ else
   # the comment beside the commit names.
   pins=$(awk '$1=="-" && $2=="name:" {u=$3; n=$3; sub(/.*\//,"",n); sub(/\.git$/,"",n)} $1=="src:" {u=$2} $1=="version:" {c=$2; gsub(/"/,"",c); print u, n, c, ($3=="#" ? $4 : "-")}' requirements-git.yml)
   while read -r name kind ver; do
-    read -r _ _ commit rel < <(echo "$pins" | awk -v n="$name" '$2==n'; echo)
+    # The first line of $pins with this name, or an empty line. No pipe here: a
+    # reader that stops after one line leaves the writer with nobody to write to.
+    read -r _ _ commit rel <<<"$(awk -v n="$name" '$2==n {print; exit}' <<<"$pins")"
     if [ -z "$commit" ]; then
       echo "FAIL: $name is in requirements.yml and not in requirements-git.yml"; fail=1
     elif ! [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$rel" =~ ^[0-9.]+$ ]]; then
@@ -176,8 +188,14 @@ step "vault: group_vars/linux/vault.yml decrypts with .vault_pass"
 # print the still-encrypted value.
 # Any value is fine: Module 06 of the Ansible guide has you rotate it and commit the new block.
 got=$(ansible -i "$inv" ubuntu-lab-01 -m ansible.builtin.debug -a var=vault_snmpd_community 2>/dev/null | grep -o '"vault_snmpd_community": "[^"]*"' | cut -d'"' -f4)
-echo "vault_snmpd_community = ${got:+(decrypted, ${#got} characters)}${got:-<none>}"
-[ -n "$got" ] && [ "$got" != "VARIABLE IS NOT DEFINED!" ] || { echo "FAIL: vault_snmpd_community did not decrypt"; fail=1; }
+# The length is enough to show that it decrypted. The value itself stays out of
+# the output: a test's output ends up in a pipeline's log, which more people can
+# read than the vault password.
+if defined "$got"; then
+  echo "vault_snmpd_community: decrypted, ${#got} characters (the value is not printed)"
+else
+  echo "FAIL: vault_snmpd_community did not decrypt"; fail=1
+fi
 echo wrong > "$tmp/wrong_pass"
 err=$(ANSIBLE_VAULT_PASSWORD_FILE="$tmp/wrong_pass" ansible -i "$inv" ubuntu-lab-01 -m ansible.builtin.debug -a var=vault_snmpd_community 2>&1 || true)
 if echo "$err" | grep -qE 'Decryption failed|no vault secrets|Invalid vault password'; then
@@ -228,6 +246,37 @@ for rel in roles/app/files/releases/*/visits.py; do
     echo "ok   $rel"
   else
     cat "$tmp/py.log"; echo "FAIL: $rel does not compile"; fail=1
+  fi
+done
+
+step "the container test's inventory (tests/stack-containers/hosts.yml)"
+# tests/stack-containers.sh runs the stack on containers with this inventory and
+# the lab's own group_vars, reached through a link. It needs Docker, so it is a
+# test of its own; this only checks that the inventory still gives each of the
+# three groups a host and that the link still leads to the variables.
+ctinv=../tests/stack-containers/hosts.yml
+if ansible-inventory -i "$ctinv" --list >"$tmp/ct.json" 2>"$tmp/ct.err" && ! grep -q WARNING "$tmp/ct.err"; then
+  ctgroups=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(*(len(d.get(g,{}).get("hosts",[])) for g in ("web_servers","app_servers","db_servers")))' "$tmp/ct.json")
+  echo "hosts in web_servers, app_servers, db_servers: $ctgroups"
+  [ "$ctgroups" = "1 2 1" ] || { echo "FAIL: expected 1, 2 and 1"; fail=1; }
+  release=$(ansible -i "$ctinv" app-test-01 -m ansible.builtin.debug -a var=app_release 2>/dev/null | grep -o '"app_release": "[^"]*"' | cut -d'"' -f4)
+  echo "app_release for app-test-01, from the lab's group_vars: ${release:-<none>}"
+  defined "$release" || { echo "FAIL: the container inventory does not see the lab's group_vars (is tests/stack-containers/group_vars still a link?)"; fail=1; }
+else
+  cat "$tmp/ct.err"; echo "FAIL: tests/stack-containers/hosts.yml does not parse cleanly"; fail=1
+fi
+
+step "every image is named by tag and digest"
+# A tag can be moved to another image; a digest names one image. The compose
+# role's two images and the two the container test builds on.
+images=$( { grep -E '^compose_(db|app_base)_image:' roles/compose/defaults/main.yml | cut -d'"' -f2
+            grep -E '^(ubuntu|rocky)_base=' ../tests/stack-containers.sh | cut -d'"' -f2; } )
+[ "$(echo "$images" | grep -c .)" -eq 4 ] || { echo "FAIL: expected four image names, found: $images"; fail=1; }
+for image in $images; do
+  if echo "$image" | grep -qE '^[a-z0-9./-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$'; then
+    echo "ok   ${image%%@*} @${image##*@sha256:}" | cut -c1-60
+  else
+    echo "FAIL: $image is not in the form name:tag@sha256:digest"; fail=1
   fi
 done
 

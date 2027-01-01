@@ -1,0 +1,65 @@
+# {{ compose_dir }}/compose.yaml — written by the compose role
+# (roles/compose/templates/compose.yaml.j2). Changes made here by hand are
+# replaced on the next run.
+name: {{ compose_project }}
+
+services:
+  db:
+    image: {{ compose_db_image }}
+    restart: unless-stopped
+    env_file: db.env
+    volumes:
+      # The database's files are in a volume, not in the container. The
+      # container can be removed and made again; the volume stays.
+      - db-data:/var/lib/postgresql/data
+      # The image runs these files once, when the volume is still empty.
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    # No "ports:" here. Only the app talks to the database, over the network
+    # Compose makes for this project, where the database's name is "db".
+    healthcheck:
+      # -h 127.0.0.1: while the image sets a new database up it runs a server
+      # that answers on its socket only. Asking over the network says "ready"
+      # when the real server is.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U {{ compose_db_user }} -d {{ compose_db_name }}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  app:
+    # The release is part of the image's name, so a new release is a new image.
+    image: {{ compose_project }}:{{ compose_release }}
+    # This image is made here and is in no registry. Without this line Compose
+    # asks the registry for it first and warns "pull access denied".
+    pull_policy: build
+    build:
+      context: ./app
+      args:
+        BASE: {{ compose_app_base_image }}
+        RELEASE: "{{ compose_release }}"
+    restart: unless-stopped
+    # What the page shows after "server:". Without this line it would be the
+    # container's generated ID, another one every time the container is made.
+    hostname: container-on-{{ inventory_hostname }}
+    env_file: app.env
+    depends_on:
+      db:
+        # Started only once the database's health check has passed.
+        condition: service_healthy
+    ports:
+      # address:server port:container port. Docker opens the server port itself,
+      # ahead of ufw; who may reach it is decided by the role's own firewall
+      # rule. 0.0.0.0 means every IPv4 address of the server and no IPv6 one:
+      # that rule is an IPv4 rule.
+      - "0.0.0.0:{{ compose_port }}:8000"
+    healthcheck:
+      # The app's own /healthz, asked from inside the container. Python does the
+      # asking, since the image has no curl. Any answer but 200 raises an
+      # error, and the check counts as failed.
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 5s
+
+volumes:
+  db-data:

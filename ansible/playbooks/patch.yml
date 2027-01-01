@@ -1,0 +1,93 @@
+---
+# playbooks/patch.yml — install the waiting OS updates on every server of the
+# stack, ONE SERVER AT A TIME, restart a server only when it asks for it, and go
+# on to the next one only when the one before is well again.
+#
+#   ansible-playbook playbooks/patch.yml --check                   what is waiting; nothing is installed
+#   ansible-playbook playbooks/patch.yml                           install, restart where needed
+#   ansible-playbook playbooks/patch.yml --limit app_servers       only one tier
+#   ansible-playbook playbooks/patch.yml -e patch_reboot=always    restart every server anyway
+#
+# The order of the plays is the order of the risk:
+#   1. the app servers. There are two, so one can be away: the web server passes
+#      each request to the other one.
+#   2. the web server. There is one, so visitors get no answer while it restarts.
+#   3. the database, last. There is one, and nothing works without it. When its
+#      turn comes, every other server is patched and proven well, and a run that
+#      failed earlier never reaches it.
+#
+# serial: 1 and max_fail_percentage: 0 are the same two lines as in
+# playbooks/release.yml: one server at a time, and any failure ends the run.
+# A run that ends this way does not start the plays that follow either.
+#
+# Each play judges "well again" in its own way, after the role has done its work.
+- name: Patch the app servers, one at a time
+  hosts: app_servers
+  become: true
+  serial: 1
+  max_fail_percentage: 0
+  tasks:
+    - name: Install updates and restart if needed
+      ansible.builtin.include_role:
+        name: patch
+
+    # The same question playbooks/release.yml asks after a release. A server
+    # that has just restarted may need a while: ask up to 16 times, four seconds
+    # apart, which is one minute, before calling it a failure.
+    - name: Wait until the app on this server is well
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8000/healthz
+        status_code: 200
+      register: patch_health
+      retries: 15
+      delay: 4
+      until: patch_health.status == 200
+      check_mode: false
+
+- name: Patch the web server
+  hosts: web_servers
+  become: true
+  serial: 1
+  max_fail_percentage: 0
+  tasks:
+    - name: Install updates and restart if needed
+      ansible.builtin.include_role:
+        name: patch
+
+    # Asked on the web server itself, through nginx, so a 200 means the whole
+    # chain answers: nginx, an app server and the database. The certificate is
+    # made for the site's name and not for 127.0.0.1, hence validate_certs: false.
+    - name: Wait until the site answers through this web server
+      ansible.builtin.uri:
+        url: https://127.0.0.1/
+        validate_certs: false
+        status_code: 200
+      register: patch_health
+      retries: 15
+      delay: 4
+      until: patch_health.status == 200
+      check_mode: false
+
+- name: Patch the database server, last
+  hosts: db_servers
+  become: true
+  serial: 1
+  max_fail_percentage: 0
+  tasks:
+    - name: Install updates and restart if needed
+      ansible.builtin.include_role:
+        name: patch
+
+    # A database is well when the servers that use it can use it. delegate_to
+    # runs this one task on another host: the first app server asks its own
+    # /healthz, which reads from the database.
+    - name: Wait until an app server can read from the database again
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8000/healthz
+        status_code: 200
+      delegate_to: "{{ groups['app_servers'] | first }}"
+      register: patch_health
+      retries: 15
+      delay: 4
+      until: patch_health.status == 200
+      check_mode: false

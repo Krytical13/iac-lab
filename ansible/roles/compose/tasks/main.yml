@@ -1,0 +1,120 @@
+---
+# roles/compose/tasks/main.yml — the visits app and its database as two
+# containers on one Docker host. In order: the firewall rule for the port the
+# app will publish, the project's files, then "docker compose up" and a wait
+# until both containers say they are healthy.
+#
+# On the server:
+#   /opt/visits-compose/compose.yaml     the project: two services, one volume
+#   /opt/visits-compose/app.env, db.env  settings, with the database passwords
+#   /opt/visits-compose/app/             what the app's image is built from
+#   /opt/visits-compose/initdb/          the SQL that makes the app's login and
+#                                        the table, run once
+- name: Stop early if Docker or its Compose plugin is missing
+  ansible.builtin.command: docker compose version --short
+  register: compose_plugin
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Say what is missing
+  ansible.builtin.assert:
+    that: compose_plugin.rc == 0
+    fail_msg: >-
+      {{ inventory_hostname }} has no "docker compose". Install Docker first:
+      ansible-playbook playbooks/docker.yml
+    quiet: true
+
+- name: Take the project away
+  ansible.builtin.include_tasks: absent.yml
+  when: compose_state == 'absent'
+
+- name: Set the project up and start it
+  when: compose_state != 'absent'
+  block:
+    # First, so the rule is in place before the port exists.
+    - name: Limit who may reach the published port
+      ansible.builtin.include_tasks:
+        file: firewall.yml
+        apply:
+          tags: [firewall]
+      tags: [firewall]
+
+    - name: Create the project's directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - "{{ compose_dir }}"
+        - "{{ compose_dir }}/app"
+        - "{{ compose_dir }}/initdb"
+
+    - name: Copy what the app's image is built from
+      ansible.builtin.copy:
+        src: app/Dockerfile
+        dest: "{{ compose_dir }}/app/Dockerfile"
+        owner: root
+        group: root
+        mode: "0644"
+
+    # The same files the app role installs on a server: this role has no copy of
+    # its own. A release number that does not exist fails here, before anything
+    # is built or replaced.
+    - name: Copy the release
+      ansible.builtin.copy:
+        src: "{{ role_path }}/../app/files/releases/{{ compose_release }}/"
+        dest: "{{ compose_dir }}/app/releases/{{ compose_release }}/"
+        owner: root
+        group: root
+        mode: "0644"
+        directory_mode: "0755"
+
+    - name: Copy the SQL that makes the login and the table
+      ansible.builtin.copy:
+        src: initdb/
+        dest: "{{ compose_dir }}/initdb/"
+        owner: root
+        group: root
+        mode: "0644"
+
+    # Both files hold a password: root's alone, and no_log keeps a run with
+    # --diff from printing them.
+    - name: Write the two settings files
+      ansible.builtin.template:
+        src: "{{ item }}.j2"
+        dest: "{{ compose_dir }}/{{ item }}"
+        owner: root
+        group: root
+        mode: "0600"
+      loop:
+        - app.env
+        - db.env
+      no_log: true
+
+    - name: Write the Compose file
+      ansible.builtin.template:
+        src: compose.yaml.j2
+        dest: "{{ compose_dir }}/compose.yaml"
+        owner: root
+        group: root
+        mode: "0644"
+
+    # "docker compose up", run by a module that reports "changed" only when a
+    # container was made or replaced. build: policy builds the app's image when
+    # the server has none by that name, so once per release. wait: the task
+    # ends when every container with a health check reports "healthy", and
+    # fails if one has not after compose_wait_seconds.
+    - name: Start the project and wait until it is healthy
+      community.docker.docker_compose_v2:
+        project_src: "{{ compose_dir }}"
+        state: present
+        build: policy
+        remove_orphans: true
+        wait: true
+        wait_timeout: "{{ compose_wait_seconds }}"
+      # On a host that has never run this play, a dry run has not really
+      # written the directory this task reads.
+      ignore_errors: "{{ ansible_check_mode }}"

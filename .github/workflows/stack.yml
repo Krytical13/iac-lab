@@ -10,8 +10,9 @@ permissions:
 
 # What the App guide adds and a runner can check without a host. It has a
 # workflow of its own so that validate.yml stays the file the Terraform guide's
-# pipeline module walks through. The app's roles and playbooks need nothing
-# here: the ansible job in validate.yml lints and syntax-checks every one.
+# pipeline module walks through. The ansible job in validate.yml lints and
+# syntax-checks the app's roles and playbooks; the job "containers" below runs
+# them.
 # Actions are pinned to commits here too; tests/actions-pinned.sh checks every
 # workflow in this directory.
 jobs:
@@ -52,3 +53,31 @@ jobs:
       # anything written on that line.
       - name: tests/app-lab-page.sh
         run: tests/app-lab-page.sh
+
+  # The roles of the App guide, run for real: four containers stand in for the
+  # four servers. The runner has Docker; nothing else is needed, and no lab.
+  containers:
+    name: the stack on containers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      # The version the ansible job in validate.yml names.
+      - name: install ansible-core
+        run: pip install ansible-core==2.21.7
+
+      - name: install the collections from GitHub
+        working-directory: ansible
+        run: ansible-galaxy install -r requirements-git.yml --no-deps
+
+      # Builds two images, starts four containers with systemd in them, runs
+      # playbooks/stack.yml twice and playbooks/release.yml with a good and a
+      # broken release, and asks the site each time.
+      - name: tests/stack-containers.sh
+        run: |
+          docker version --format 'Docker {{.Server.Version}}'
+          tests/stack-containers.sh

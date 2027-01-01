@@ -1,0 +1,13 @@
+---
+# roles/compose/meta/main.yml — role metadata (what ansible-galaxy and ansible-lint read).
+galaxy_info:
+  role_name: compose
+  author: iac-lab
+  description: The visits app and its database as a Docker Compose project on one host, with a firewall rule for the published port
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Ubuntu
+      versions: [noble]
+
+dependencies: []

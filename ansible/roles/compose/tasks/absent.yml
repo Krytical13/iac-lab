@@ -1,0 +1,17 @@
+---
+# roles/compose/tasks/absent.yml — take the project away: "docker compose down".
+# The containers and the project's network go. The volume with the database's
+# files stays unless compose_remove_data is true, and so do the files in
+# compose_dir and the firewall rule: the next run with compose_state=present
+# finds everything it needs.
+- name: See whether the project was ever set up here
+  ansible.builtin.stat:
+    path: "{{ compose_dir }}/compose.yaml"
+  register: compose_file
+
+- name: Remove the project's containers and network
+  community.docker.docker_compose_v2:
+    project_src: "{{ compose_dir }}"
+    state: absent
+    remove_volumes: "{{ compose_remove_data | bool }}"
+  when: compose_file.stat.exists
