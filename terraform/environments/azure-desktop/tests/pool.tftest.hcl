@@ -160,7 +160,7 @@ run "two_session_hosts_when_asked_for" {
 
   variables {
     session_host_count          = 2
-    session_host_admin_password = "not-a-real-password"
+    session_host_admin_password = "Not-a-real-password-1"
     registration_expires        = "2027-01-31T12:00:00Z"
   }
 

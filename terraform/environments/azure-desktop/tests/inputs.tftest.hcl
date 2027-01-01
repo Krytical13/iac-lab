@@ -139,7 +139,7 @@ run "session_hosts_need_an_end_date_for_the_token" {
 
   variables {
     session_host_count          = 1
-    session_host_admin_password = "not-a-real-password"
+    session_host_admin_password = "Not-a-real-password-1"
   }
 
   expect_failures = [azurerm_virtual_desktop_host_pool_registration_info.hosts]
