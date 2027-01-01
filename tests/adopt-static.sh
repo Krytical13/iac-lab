@@ -48,6 +48,9 @@ for s in "every package, by name" "every enabled unit" "every kernel setting tha
   if grep -qxF "## $s" "$tmp/a"; then ok "section: $s"; else bad "no section '$s'"; fi
 done
 if grep -qE '^kernel\.hostname|^kernel\.random\.' "$tmp/a"; then bad "a kernel setting that names the machine or changes by itself is listed"; else ok "no machine name or random value among the kernel settings"; fi
+# Sizes the kernel works out from the machine's memory at boot differ between two machines that were
+# set up the same way. They say something about the machine, not about what anybody configured.
+if grep -qE '^fs\.epoll\.max_user_watches|^kernel\.threads-max|^vm\.min_free_kbytes|^net\.ipv4\.tcp_mem' "$tmp/a"; then bad "a size the kernel computes from the machine's memory is listed: $(grep -E '^fs\.epoll\.max_user_watches|^kernel\.threads-max|^vm\.min_free_kbytes|^net\.ipv4\.tcp_mem' "$tmp/a" | head -2 | tr '\n' ' ')"; else ok "no size computed from the machine's memory among the kernel settings"; fi
 unset REPORT_DIRS REPORT_DATA_DIRS
 
 step "4. drift-check.sh: exit codes"

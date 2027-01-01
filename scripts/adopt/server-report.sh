@@ -145,6 +145,7 @@ if [ "$compare" -eq 1 ]; then
   systemctl list-unit-files --state=enabled --no-legend 2>/dev/null | awk '{print $1}' | sort
 
   section "every kernel setting that holds still"
-  # Counters, random values and names are left out: they differ between any two machines.
-  sysctl -a 2>/dev/null | grep -v -E '^(net\.ipv4\.tcp_fastopen_key|kernel\.(random|ns_last_pid|hostname|domainname|pty\.nr|sched_domain|tainted|osrelease|version|bootloader|cad_pid|panic)|fs\.(dentry-state|inode-(nr|state)|file-nr|aio-nr|quota|binfmt_misc)|net\.netfilter\.nf_conntrack_(count|buckets|max|expect_max)|net\.nf_conntrack_max|vm\.(nr_|stat_|lowmem_reserve|min_free|user_reserve|admin_reserve|total)|dev\.|user\.|net\.ipv[46]\.(conf|neigh)\.(eth|ens|enp|lo)[^.]*\.|net\.ipv4\.(tcp_mem|udp_mem|ipfrag_|inet_peer|tcp_max_orphans|tcp_max_tw|route\.)|net\.ipv6\.route\.|net\.core\.netdev_rss|kernel\.(threads-max|pid_max|keys|msgmni|shmmni|sem|sched))' | sort
+  # Counters, random values, names and the sizes the kernel works out from the machine's
+  # memory at boot are left out: they differ between any two machines.
+  sysctl -a 2>/dev/null | grep -v -E '^(net\.ipv4\.tcp_fastopen_key|kernel\.(random|ns_last_pid|hostname|domainname|pty\.nr|sched_domain|tainted|osrelease|version|bootloader|cad_pid|panic)|fs\.(dentry-state|inode-(nr|state)|file-nr|aio-nr|quota|binfmt_misc|epoll\.max_user_watches)|net\.netfilter\.nf_conntrack_(count|buckets|max|expect_max)|net\.nf_conntrack_max|vm\.(nr_|stat_|lowmem_reserve|min_free|user_reserve|admin_reserve|total)|dev\.|user\.|net\.ipv[46]\.(conf|neigh)\.(eth|ens|enp|lo)[^.]*\.|net\.ipv4\.(tcp_mem|udp_mem|ipfrag_|inet_peer|tcp_max_orphans|tcp_max_tw|route\.)|net\.ipv6\.route\.|net\.core\.netdev_rss|kernel\.(threads-max|pid_max|keys|msgmni|shmmni|sem|sched))' | sort
 fi
