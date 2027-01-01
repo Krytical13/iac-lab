@@ -95,7 +95,13 @@ jobs:
 
       # The Adopt guide's root module takes over a server that was built by
       # hand. Its import blocks need a real host; the tests stand in for the
-      # two imported resources and check what the code says about them.
+      # two imported resources and check what the code says about them. The
+      # description of the server ships switched off, as an example, so the
+      # first step switches it on and checks its format.
+      - name: switch the description on (adopt)
+        working-directory: terraform/environments/adopt
+        run: cp intranet.tf.example intranet.tf && terraform fmt -check intranet.tf
+
       - name: terraform init (adopt)
         working-directory: terraform/environments/adopt
         run: terraform init -backend=false -input=false

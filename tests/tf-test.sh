@@ -13,7 +13,12 @@ set -u
 env="${1:-hyperv}"
 cd "$(dirname "$0")/../terraform/environments/$env" 2>/dev/null || { echo "tf-test: no environment named '$env'"; exit 1; }
 log=$(mktemp)
-trap 'rm -f "$log"' EXIT
+on=""
+trap 'rm -f "$log" $on' EXIT
+# The Adopt folder ships its description switched off (intranet.tf.example), so
+# that Terraform can write a first draft of its own. Test it switched on, and
+# leave the folder as it was.
+if [ -f intranet.tf.example ] && [ ! -f intranet.tf ]; then cp intranet.tf.example intranet.tf && on=intranet.tf; fi
 # init also installs the module copies that the test files load directly.
 terraform init -backend=false -input=false -no-color >"$log" 2>&1 || { tail -n 8 "$log"; echo "tf-test: init FAIL"; exit 1; }
 terraform test -no-color || { echo "tf-test: FAIL"; exit 1; }

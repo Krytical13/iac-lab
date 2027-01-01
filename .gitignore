@@ -45,4 +45,6 @@ ansible/inventories/hyperv-lab/group_vars/linux/ssh_ca.yml
 ansible/inventories/hyperv-lab/adopt-hosts.yml
 ansible/inventories/hyperv-lab/adopt-copy-hosts.yml
 terraform/environments/adopt/copy.tf
+terraform/environments/adopt/intranet.tf
+terraform/environments/adopt/generated.tf
 reports/

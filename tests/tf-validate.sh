@@ -12,6 +12,12 @@ env="${1:-hyperv}"
 cd "$(dirname "$0")/.."
 [ -d "terraform/environments/$env" ] || { echo "tf-validate: no environment named '$env'"; exit 1; }
 rc=0
+# The Adopt folder ships its description switched off (intranet.tf.example).
+# Check it switched on (format included), and leave the folder as it was.
+on=""
+trap 'rm -f $on' EXIT
+ex="terraform/environments/$env/intranet.tf"
+if [ -f "$ex.example" ] && [ ! -f "$ex" ]; then cp "$ex.example" "$ex" && on="$PWD/$ex"; fi
 terraform fmt -check -recursive . || { echo "tf-validate: fmt FAIL"; rc=1; }
 cd "terraform/environments/$env"
 terraform init -backend=false -input=false -no-color >/tmp/tf-init.$$ 2>&1 || { tail -n 8 /tmp/tf-init.$$; echo "tf-validate: init FAIL"; rc=1; }

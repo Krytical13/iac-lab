@@ -9,6 +9,8 @@
 #   5. the two PowerShell files parse, vm-report.ps1 only reads, and
 #      hand-built-vm.ps1 refuses to remove a VM it did not build
 #   6. the role has the two tags the guide names, on the tasks it says
+#   7. the Terraform folder starts the way the guide says: import blocks, and
+#      the description of the server as an example that is not switched on
 # Needs bash, dpkg (any Debian or Ubuntu), ansible-core; pwsh for step 5 (the
 # step says SKIP without it).
 set -uo pipefail
@@ -96,6 +98,32 @@ step "6. the role's tags"
 tasks() { (cd ansible && ansible-playbook -i 'nobody,' playbooks/intranet.yml --list-tasks --tags "$1" 2>/dev/null) | grep -c "TAGS: \[$1\]"; }
 n=$(tasks found-later); if [ "$n" = 2 ]; then ok "found-later: 2 tasks"; else bad "found-later: $n tasks (the guide says 2)"; fi
 n=$(tasks decided-change); if [ "$n" = 2 ]; then ok "decided-change: 2 tasks"; else bad "decided-change: $n tasks (the guide says 2)"; fi
+
+step "7. the Terraform folder starts with import blocks and an example"
+# The guide lets Terraform write its own first draft (plan -generate-config-out).
+# Terraform only does that for an import target that has no resource block yet,
+# so the description must not be switched on in a fresh clone.
+d=terraform/environments/adopt
+tracked=$(git ls-files "$d" | sed "s|^$d/||")
+for f in imports.tf intranet.tf.example copy.tf.example; do
+  if printf '%s\n' "$tracked" | grep -qxF "$f"; then ok "$f is in the repo"; else bad "$f is not in the repo"; fi
+done
+on=$(grep -l '^resource ' $(git ls-files "$d/*.tf") 2>/dev/null | tr '\n' ' ')
+if [ -z "$on" ]; then ok "no .tf file in the repo holds a resource block"; else bad "a resource block is switched on in: $on"; fi
+for r in 'resource "hyperv_machine_instance" "intranet"' 'resource "hyperv_vhd" "intranet"' 'resource "local_file" "adopt_inventory"' 'output "intranet_ip"'; do
+  if grep -qF "$r" "$d/intranet.tf.example" 2>/dev/null; then ok "the example holds: $r"; else bad "the example lacks: $r"; fi
+done
+for f in intranet.tf generated.tf; do
+  if git check-ignore -q "$d/$f"; then ok "git ignores $f"; else bad "git does not ignore $d/$f"; fi
+done
+if command -v terraform >/dev/null; then
+  for f in intranet copy; do
+    cp "$d/$f.tf.example" "$tmp/$f.tf" 2>/dev/null
+    if terraform fmt -check "$tmp/$f.tf" >/dev/null 2>&1; then ok "$f.tf.example is formatted"; else bad "$f.tf.example is not formatted (terraform fmt)"; fi
+  done
+else
+  echo "SKIP terraform is not installed (format of the two examples)"
+fi
 
 echo
 if [ $fail -eq 0 ]; then echo "adopt-static: PASS"; else echo "adopt-static: FAIL"; exit 1; fi
