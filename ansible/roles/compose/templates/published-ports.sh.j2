@@ -1,7 +1,7 @@
 #!/bin/sh
 # /usr/local/sbin/published-ports — written by the compose role. Run by
-# published-ports.service at boot, before Docker starts, and again by the role
-# whenever this file changes.
+# published-ports.service at boot, before Docker starts, and by the role on
+# every run.
 #
 # Docker publishes a port with rules of its own, ahead of ufw's, so ufw cannot
 # close it. Docker leaves one chain to the administrator: every packet on its

@@ -115,3 +115,6 @@
         remove_orphans: true
         wait: true
         wait_timeout: "{{ compose_wait_seconds }}"
+      # On a host that has never run this play, a dry run has not really
+      # written the directory this task reads.
+      ignore_errors: "{{ ansible_check_mode }}"

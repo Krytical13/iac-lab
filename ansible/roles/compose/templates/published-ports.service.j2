@@ -9,9 +9,9 @@ Before=docker.service
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/published-ports
-# "systemctl reload published-ports" runs the script again: that is how the
-# role puts a changed rule in place. Do not use "restart" for it: Docker
-# requires this unit (see below), and systemd restarts Docker with it.
+# "systemctl reload published-ports" runs the script again. Do not use
+# "restart" for that: Docker requires this unit (see below), and systemd
+# restarts Docker with it. The role runs the script itself on every run.
 ExecReload=/usr/local/sbin/published-ports
 # The unit counts as "active" after the script has run, so systemctl status
 # shows whether the rule was put in place.

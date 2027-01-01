@@ -3,7 +3,9 @@
 # Needs: the lab up, Docker on the hosts of the docker_servers group
 # (playbooks/docker.yml), ansible/.vault_pass, jq, curl.
 # Checks, stopping at the first failure:
-#   1. playbooks/compose.yml twice; the second recap shows changed=0 failed=0
+#   1. a dry run (--check) ends without a failure whatever is on the host, also on
+#      one that has never run the play; then playbooks/compose.yml twice: the
+#      second recap shows changed=0 failed=0, and so does a dry run after it
 #   2. both containers report "healthy"; the page answers on the published port,
 #      names the container as its server, and the count rises by one per request
 #   3. the two files with the database passwords are root's alone; the app's login
@@ -17,7 +19,8 @@
 #      (compose_allowed_from=192.0.2.0/24) the port stops answering, with the lab
 #      network it answers again, and the chain holds one rule, not two
 #   7. the rule fails safe: a value that is not a network is refused by the role,
-#      a rule that iptables refuses leaves the rule from before in place, and
+#      a rule that iptables refuses leaves the rule from before in place, a live
+#      rule that differs from the script is put right by the next run, and
 #      Docker does not start unless the unit that writes the rule succeeded
 #   8. after a reboot the containers, the count and the rule are back by themselves
 #   9. release 2 replaces the container and the page says so; release 3 cannot read
@@ -78,11 +81,16 @@ for i in $(seq 1 90); do
 done
 [ "$i" -lt 90 ] || die "the daily update job on $host is still running after 15 minutes"
 
-# 1. the project, twice
+# 1. a dry run first, then the project, twice
+# On a host that has never run the play the dry run cannot start a unit or a
+# project whose files it only pretended to write. It must still reach the end.
+fresh=$(sshq "$host" "[ -e /etc/systemd/system/published-ports.service ] && echo no || echo yes")
+play "$tmp/c0.log" playbooks/compose.yml --check || { tail -30 "$tmp/c0.log"; die "a dry run (--check) failed; the host had $([ "$fresh" = yes ] && echo "never run the play" || echo "the project already")"; }
 play "$tmp/c1.log" playbooks/compose.yml || { tail -30 "$tmp/c1.log"; die "compose.yml run 1"; }
 play "$tmp/c2.log" playbooks/compose.yml || { tail -30 "$tmp/c2.log"; die "compose.yml run 2"; }
 recap_ok "$tmp/c2.log" || die "second compose.yml run is not idempotent or had failures"
-ok "playbooks/compose.yml second run: changed=0 failed=0"
+play "$tmp/c3.log" playbooks/compose.yml --check && recap_ok "$tmp/c3.log" >/dev/null || { tail -30 "$tmp/c3.log"; die "a dry run after two runs failed or reported a change"; }
+ok "a dry run ends without a failure (host had $([ "$fresh" = yes ] && echo "never run the play" || echo "the project already")); playbooks/compose.yml second run: changed=0 failed=0, and a dry run after it too"
 
 # 2. healthy, and the page counts
 health=$(sshq "$host" "sudo docker inspect -f '{{.Name}} {{.State.Health.Status}}' visits-app-1 visits-db-1" | xargs)
@@ -154,9 +162,18 @@ if play "$tmp/fw-bad2.log" playbooks/compose.yml --tags firewall -e '{"compose_a
 rc=$(sshq "$host" "sudo sh -c 'sed \"s|! -s [^ ]*|! -s 192.0.2.0/99|\" /usr/local/sbin/published-ports > /root/published-ports.broken; sh /root/published-ports.broken >/dev/null 2>&1; echo \$?; rm -f /root/published-ports.broken'")
 [ "$rc" != 0 ] || die "the script with a rule iptables cannot accept ended without an error"
 [ "$(sshq "$host" "sudo iptables -S PUBLISHED-PORTS")" = "$rule_before" ] || die "a rule that iptables refused emptied the chain: $(sshq "$host" "sudo iptables -S PUBLISHED-PORTS" | xargs)"
+# The live rule and the script can differ: a run that wrote the script and then
+# failed leaves the new rule on disk and the old one live, and so does anybody
+# who changes the rules by hand. The next run has to put that right, although
+# no file changes. (The chain is empty for a moment here: this is the lab.)
+sshq "$host" "sudo iptables -F PUBLISHED-PORTS"
+play "$tmp/fw-drift.log" playbooks/compose.yml --tags firewall || { tail -20 "$tmp/fw-drift.log"; die "the run that should put the live rule back failed"; }
+[ "$(sshq "$host" "sudo iptables -S PUBLISHED-PORTS")" = "$rule_before" ] || die "the live rule differed from the script, and a run of the role left it so: $(sshq "$host" "sudo iptables -S PUBLISHED-PORTS" | xargs)"
+grep -Eq "^$host .* changed=[1-9]" "$tmp/fw-drift.log" || die "the run put the live rule back and reported no change"
+play "$tmp/fw-same.log" playbooks/compose.yml --tags firewall && recap_ok "$tmp/fw-same.log" >/dev/null || die "a run with nothing to put right reported a change: $(grep -E "^$host " "$tmp/fw-same.log")"
 sshq "$host" "systemctl show docker.service -p Requires" | grep -qw published-ports.service || die "docker.service does not require published-ports.service: Docker would start, and publish the port, without the rule"
 ask /; [ "$code" = 200 ] || die "$url answered '$code' after the fail-safe checks"
-ok "a value that is not a network is refused; a rule iptables refuses leaves the old rule in place; Docker requires the unit that writes the rule"
+ok "a value that is not a network is refused; a rule iptables refuses leaves the old rule in place; a live rule that differs from the script is put right; Docker requires the unit that writes the rule"
 
 # 8. a reboot
 if [ "$mode" != "--no-reboot" ]; then

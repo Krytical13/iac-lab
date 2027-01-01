@@ -30,7 +30,6 @@
     owner: root
     group: root
     mode: "0755"
-  register: compose_rule_script
 
 - name: Install the unit that runs the script at boot
   ansible.builtin.template:
@@ -41,13 +40,33 @@
     mode: "0644"
   register: compose_rule_unit
 
-# reloaded runs the script again (the unit's ExecReload), which is how a
-# changed rule takes effect; a unit that is not running yet is started. On a
-# run that changed nothing, started leaves it alone. Not restarted: Docker
-# requires this unit, and a restart of it would restart Docker as well.
-- name: Put the rule in place, now and at every boot
+# Enabled, so the script runs at every boot; started, so the unit is active
+# from the first run on. A changed script does not depend on this task.
+- name: Run the script at every boot
   ansible.builtin.systemd:
     name: published-ports
     enabled: true
+    state: started
     daemon_reload: "{{ compose_rule_unit is changed }}"
-    state: "{{ 'reloaded' if (compose_rule_script is changed or compose_rule_unit is changed) else 'started' }}"
+  ignore_errors: "{{ ansible_check_mode }}"   # under --check the unit was not really written
+
+# Every run writes the rule again, whether a file changed or not. "The file
+# changed, so the rule was applied" is not safe to rely on: a run that wrote
+# the script and then failed leaves the old rule live, the next run finds the
+# file unchanged, and so would anybody who changed the rules by hand. Writing
+# the same rule again changes nothing (the script replaces its chain in one
+# step), so the task says "changed" only when the live rules differ afterwards.
+- name: Put the rule in place, and say whether the live rules changed
+  ansible.builtin.shell: |
+    set -eu
+    rules() {
+      iptables --wait 5 -S PUBLISHED-PORTS 2>/dev/null || true
+      iptables --wait 5 -S DOCKER-USER 2>/dev/null || true
+    }
+    before=$(rules)
+    /usr/local/sbin/published-ports
+    [ "$before" = "$(rules)" ] || echo "the live rules changed"
+  args:
+    executable: /bin/sh
+  register: compose_rule_live
+  changed_when: "'the live rules changed' in compose_rule_live.stdout"
