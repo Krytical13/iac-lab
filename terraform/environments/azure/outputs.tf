@@ -14,3 +14,8 @@ output "allowed_locations" {
   description = "Regions the location policy lets in."
   value       = local.allowed_locations
 }
+
+output "billed_resource_types" {
+  description = "Billed resource types the policy lets in. Empty unless somebody named one: read this line in every plan."
+  value       = var.billed_resource_types
+}

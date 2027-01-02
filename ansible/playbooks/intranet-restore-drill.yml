@@ -1,0 +1,17 @@
+---
+# playbooks/intranet-restore-drill.yml: restore the intranet's documents onto
+# one server from the nightly copy another one makes. From ansible/:
+#
+#   ansible-playbook playbooks/intranet-restore-drill.yml \
+#     --limit intranet-02 -e intranet_restore_from=intranet-01
+#
+# Without --limit the play stops: a server does not restore from itself, and
+# the check for that is the first task.
+- name: Restore the intranet's documents from another server's backup
+  hosts: intranet
+  become: true
+  tasks:
+    - name: Restore
+      ansible.builtin.include_role:
+        name: intranet
+        tasks_from: restore

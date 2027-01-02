@@ -1,0 +1,8 @@
+---
+# roles/intranet/handlers/main.yml: runs once at the end of the play, and only
+# if a task that names it reported "changed". Reload, not restart: no visitor
+# is cut off.
+- name: Reload nginx
+  ansible.builtin.service:
+    name: nginx
+    state: reloaded

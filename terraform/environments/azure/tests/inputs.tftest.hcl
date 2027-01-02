@@ -39,6 +39,16 @@ run "rejects_a_type_that_bills" {
   expect_failures = [var.allowed_resource_types]
 }
 
+run "rejects_a_billed_type_that_is_not_a_type" {
+  command = plan
+
+  variables {
+    billed_resource_types = ["virtual machines"]
+  }
+
+  expect_failures = [var.billed_resource_types]
+}
+
 run "rejects_an_unknown_policy_effect" {
   command = plan
 

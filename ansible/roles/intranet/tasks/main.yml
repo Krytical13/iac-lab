@@ -1,0 +1,183 @@
+---
+# roles/intranet/tasks/main.yml: the intranet web server, written down from
+# what was found on it (scripts/adopt/server-report.sh), not designed.
+#
+# The rule while taking a server over: the first run changes nothing. Every
+# task states what is there already, so ansible-playbook --check --diff reports
+# "ok" for it. Two places differ, both on purpose, and each says so:
+#   decided-change  the nightly job moves from root's own crontab to a file
+#   found-later     two things no report of files showed; a copy built from
+#                   this role, compared with the server, showed them
+- name: Stop early on a family this role was not written for
+  ansible.builtin.assert:
+    that: ansible_facts['os_family'] == 'Debian'
+    fail_msg: >-
+      The intranet role was written from one Ubuntu server (it names www-data,
+      ufw and Ubuntu's nginx paths). {{ inventory_hostname }} is
+      {{ ansible_facts['os_family'] }}.
+    quiet: true
+
+- name: Stop early without the password file's content
+  ansible.builtin.assert:
+    that: intranet_htpasswd | length > 0
+    fail_msg: >-
+      intranet_htpasswd is empty. It is the content of the password file for
+      /docs/ and comes from the secrets store: see group_vars/intranet.yml.
+    quiet: true
+
+- name: Set the time zone
+  community.general.timezone:
+    name: "{{ intranet_timezone }}"
+
+- name: Install nginx
+  ansible.builtin.apt:
+    name: nginx
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+# A file the PACKAGE owns, with one line somebody changed. The role owns that
+# one line and nothing else in the file, so the package's later updates to the
+# rest of it still arrive.
+- name: Keep the version number out of error pages and headers
+  ansible.builtin.lineinfile:
+    path: /etc/nginx/nginx.conf
+    regexp: '^\s*#?\s*server_tokens\s'
+    line: "\tserver_tokens off;"
+  notify: Reload nginx
+
+- name: Create the site's directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ intranet_root }}"
+    - "{{ intranet_root }}/docs"
+
+- name: Create the account of the person who edits the page
+  ansible.builtin.user:
+    name: "{{ intranet_editor }}"
+    shell: /bin/bash
+    create_home: true
+
+# sudo reads every file in this directory, and one broken file locks everybody
+# out of sudo. validate runs visudo on the new file before it is put in place.
+- name: Let that account reload nginx, and nothing else, as root
+  ansible.builtin.copy:
+    content: "{{ intranet_editor }} ALL=(root) NOPASSWD: /usr/bin/systemctl reload nginx\n"
+    dest: "/etc/sudoers.d/{{ intranet_editor }}"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s
+
+# The page belongs to the person who edits it, on the server. force: false
+# means: put a first page there if there is none, and never overwrite theirs.
+# What they wrote since is data. It comes back from a backup, not from here.
+- name: Put a first page in place if there is none
+  ansible.builtin.copy:
+    src: index.html
+    dest: "{{ intranet_root }}/index.html"
+    owner: "{{ intranet_editor }}"
+    group: www-data
+    mode: "0644"
+    force: false
+
+- name: Write the password file for /docs/
+  ansible.builtin.copy:
+    content: "{{ intranet_htpasswd }}\n"
+    dest: /etc/nginx/intranet.htpasswd
+    owner: root
+    group: www-data
+    mode: "0640"
+  no_log: true # the diff would print the content
+
+# A file nobody but this role owns: the whole file is the template.
+- name: Write the site's configuration
+  ansible.builtin.template:
+    src: intranet.conf.j2
+    dest: /etc/nginx/sites-available/intranet
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Switch the site on
+  ansible.builtin.file:
+    src: ../sites-available/intranet
+    dest: /etc/nginx/sites-enabled/intranet
+    state: link
+  notify: Reload nginx
+
+# Somebody deleted this link once. A deletion leaves no file to find: the
+# report could not show it, the copy did (it still had the link, and nginx
+# refused to start with two default servers).
+- name: Switch the package's default site off
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+  notify: Reload nginx
+  tags: [found-later]
+
+- name: Keep nginx running, now and after a restart
+  ansible.builtin.service:
+    name: nginx
+    state: started
+    enabled: true
+
+# The nightly copy of the documents was typed into root's own crontab. Ansible
+# cannot take such a line over as it is: the cron module only manages entries it
+# marked itself, and would add a second job next to the first. So this is a
+# decided change: the job moves to a file this role owns, and the typed line goes.
+- name: Run the nightly copy of the documents from a file
+  ansible.builtin.cron:
+    name: nightly copy of the intranet documents
+    cron_file: intranet-backup
+    user: root
+    minute: "15"
+    hour: "2"
+    job: "tar -czf {{ intranet_backup_file }} -C {{ intranet_root }} docs"
+  tags: [decided-change]
+
+- name: Remove the same job from root's own crontab
+  ansible.builtin.lineinfile:
+    path: /var/spool/cron/crontabs/root
+    regexp: 'intranet-docs\.tgz'
+    state: absent
+  tags: [decided-change]
+
+# The firewall. "deny what comes in" is ufw's default, and this server relies
+# on it, so it is written down: a default you depend on is a setting.
+- name: Refuse what comes in unless a rule allows it
+  community.general.ufw:
+    direction: incoming
+    policy: deny
+
+- name: Allow SSH
+  community.general.ufw:
+    rule: allow
+    name: OpenSSH
+
+- name: Allow HTTP
+  community.general.ufw:
+    rule: allow
+    port: "80"
+    proto: tcp
+
+- name: Switch the firewall on
+  community.general.ufw:
+    state: enabled
+
+# Typed once at a prompt, two years ago, and never written to a file: the value
+# lived in memory and would have been gone after a restart. The role writes it
+# to a file, so the server behaves after a restart as it does today.
+- name: Keep the kernel's swap setting the server has been running with
+  ansible.posix.sysctl:
+    name: vm.swappiness
+    value: "{{ intranet_swappiness }}"
+    sysctl_file: /etc/sysctl.d/60-intranet.conf
+    reload: true
+  tags: [found-later]

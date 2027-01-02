@@ -1,0 +1,28 @@
+---
+# roles/intranet/defaults/main.yml: the settings this server could differ in
+# from a second one of its kind. Everything else is stated once, in the tasks.
+# A variable nobody will ever set to a second value is only a longer way to
+# write a constant.
+
+# The name the site answers to.
+intranet_server_name: intranet.lab.example
+
+# Where the site's files live.
+intranet_root: /var/www/intranet
+
+# The account of the person who edits the page.
+intranet_editor: webedit
+
+# The clocks on the wall show this time, so the server does too.
+intranet_timezone: America/Chicago
+
+# The whole content of the password file for /docs/. A secret: it comes from
+# the secrets store (group_vars/intranet.yml reads it from an encrypted value).
+intranet_htpasswd: ""
+
+# Where the nightly job writes its copy of the documents.
+intranet_backup_file: /var/backups/intranet-docs.tgz
+
+# Found in memory only (no file set it), by comparing the server with a copy
+# built from this role. See tasks tagged found-later.
+intranet_swappiness: 10

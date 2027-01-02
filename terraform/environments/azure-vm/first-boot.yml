@@ -1,0 +1,28 @@
+#cloud-config
+# first-boot.yml: what the machine does on its very first start, before anyone
+# has signed in. Azure hands this file to cloud-init (custom_data in vm.tf).
+#
+# It is short on purpose. Azure itself creates the admin user and installs the
+# SSH key. Everything a server needs after that (packages, hardening, services)
+# belongs to the Ansible baseline, which can be run again and again. A first-boot
+# file runs once in the life of a machine, so nothing that must be kept true
+# later should live here.
+#
+# Nothing below downloads anything: the subnet has no way out to the internet.
+
+timezone: Etc/UTC
+
+# A note on the machine itself saying where it came from. The first question
+# about any server is "who built this, and from what?".
+write_files:
+  - path: /etc/iac-lab-origin
+    owner: root:root
+    permissions: "0644"
+    content: |
+      Built by Terraform from the iac-lab repo: terraform/environments/azure-vm
+      Configured by Ansible: the baseline role. Change the code, not this server.
+
+# Package lists are not refreshed and nothing is upgraded: there is no network
+# path to a package mirror, and patching is a job of its own.
+package_update: false
+package_upgrade: false

@@ -3,11 +3,13 @@
 # The Terraform tests (terraform/environments/hyperv/tests/*.tftest.hcl) mock
 # every provider. Their variables block gives the root module's required
 # variables made-up values, and the default rules read the made-up password as
-# a real one. The string below is that placeholder, not a credential.
+# a real one. The strings below are those placeholders, not credentials. The
+# second one exists because the Azure provider checks a Windows password for
+# three kinds of characters even when it is mocked.
 
 [extend]
 useDefault = true
 
 [allowlist]
-description = "Placeholder password in the mocked Terraform tests"
-regexes = ['''^"not-a-real-password"$''']
+description = "Placeholder passwords in the mocked Terraform tests"
+regexes = ['''^"not-a-real-password"$''', '''^"Not-a-real-password-1"$''']
